@@ -37,7 +37,7 @@ from . import uncertainty as U
 from . import dem as DM
 from .report import MapStyle
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 
 
 @dataclass

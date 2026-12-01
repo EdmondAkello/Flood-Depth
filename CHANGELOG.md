@@ -2,7 +2,11 @@
 
 All notable changes to FloodDepth are recorded here.
 
-## [Unreleased]
+## [0.5.0] — 2026-12-01 (first QGIS plugin repository release)
+
+Out of experimental: tested on QGIS 3.44 and 4.2, on the Nyando and Mai Mahiu events, on the 446 Sen1Floods11
+chips and in two rounds of user trials. Interpretation of the depths remains the user's responsibility: they are
+terrain-based estimates, not a hydraulic model (see the report's warnings and the guide's limitations).
 
 ### Added (from the first trial review)
 - **Basemap drape in the 3D scene**: any map layer (Esri World Imagery or Google Satellite added as an XYZ
