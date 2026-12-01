@@ -132,8 +132,8 @@ def render(layer, crs_wkt, bounds, path, max_px=MAX_PX, feedback=None):
     ptr = img.constBits()
     ptr.setsize(img.sizeInBytes())
     a = np.frombuffer(ptr, np.uint8).reshape(ny, img.bytesPerLine())[:, :nx * 4].reshape(ny, nx, 4)
-    if int(a[..., :3].min()) == 255:
-        return None    # blank: no tiles came back (offline?) or the layer does not cover the area
+    if float(a[..., :3].std(axis=(0, 1)).max()) < 2.0:
+        return None    # one flat colour: no tiles came back (offline, rate-limited) or the layer misses the area
     opts = ["COMPRESS=JPEG", "PHOTOMETRIC=YCBCR", "TILED=YES"]
     ds = gdal.GetDriverByName("GTiff").Create(path, nx, ny, 3, gdal.GDT_Byte, opts)
     ds.SetGeoTransform((bounds[0], w / nx, 0.0, bounds[3], 0.0, -h / ny))
@@ -182,8 +182,10 @@ def scene_extras(alg, parameters, context, feedback, run_dir):
         wkt, b = scene_bounds(run_dir)
         path = os.path.join(run_dir, "scene3d_basemap.tif")
         try:
-            done = render(layer, wkt, b, path, alg.parameterAsInt(parameters, "DRAPE_PX", context) or MAX_PX,
-                          feedback)
+            px = alg.parameterAsInt(parameters, "DRAPE_PX", context) or MAX_PX
+            done = render(layer, wkt, b, path, px, feedback)
+            if not done:      # tiles that did not arrive in time: one more try
+                done = render(layer, wkt, b, path, px, feedback)
         except Exception as exc:  # noqa: BLE001 - the scene falls back to the satellite image
             done = None
             feedback.pushWarning(f"The basemap could not be rendered ({exc}); the satellite image is draped instead.")
@@ -192,6 +194,7 @@ def scene_extras(alg, parameters, context, feedback, run_dir):
             out["drape_credit"] = alg._drape_credit
             feedback.pushInfo(f"3D scene: basemap '{layer.name()}' draped ({alg._drape_credit}).")
         else:
-            feedback.pushWarning("The basemap drew nothing over the scene (offline, or the layer does not cover "
-                                 "the area): the satellite image is draped instead.")
+            feedback.pushWarning("The basemap came back as one flat colour (no tiles: offline, rate-limited, or the "
+                                 "layer does not cover the area): the satellite image is draped instead. Pan the map "
+                                 "over the area once so the tiles load, then run Export 3D scene.")
     return out

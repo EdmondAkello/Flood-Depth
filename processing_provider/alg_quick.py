@@ -252,6 +252,7 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
         from ..core.pipeline import run_quick
         from ..core.raster import RasterError
         opt = self.options(parameters, context, feedback)
+        self.report_skipped(feedback)
         out_dir = opt.out_dir
         try:
             info = run_quick(opt, progress=self.progress(feedback), log=self.log(feedback))
@@ -270,6 +271,13 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
                     s3 = scene_from_folder(out_dir, o["scene3d"], max_vertices=opt.scene_max_vertices,
                                            style=opt.map_style, **extras)
                     info["scene3d"] = s3
+                    import json
+                    rj = os.path.join(out_dir, "run.json")
+                    with open(rj, encoding="utf-8") as f:
+                        js = json.load(f)
+                    js["scene3d"] = s3
+                    with open(rj, "w", encoding="utf-8") as f:
+                        json.dump(js, f, indent=1, default=str)
                 except (ValueError, RuntimeError, OSError, RasterError) as exc:
                     feedback.pushWarning(f"3D scene with the basemap / places not written: {exc}")
         load_all = self.parameterAsBoolean(parameters, "LOAD_ALL", context)

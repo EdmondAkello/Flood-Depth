@@ -36,8 +36,11 @@ INDEX_NAMES = {"consensus": "NDWI + confident MNDWI (NDWI water, or MNDWI > max(
                "dndvi": "NDVI change post - pre (vegetation loss)"}
 
 
+SIDECARS = (".ovr", ".aux.xml", ".aux", ".msk", ".xml", ".tfw", ".wld", ".prj", ".rrd")
+
+
 def scene_from_paths(paths, overrides=None):
-    paths = [str(p) for p in paths if p]
+    paths = [str(p) for p in paths if p and not str(p).lower().endswith(SIDECARS)]
     if not paths:
         raise ValueError("No image file was given.")
     for p in paths:
@@ -119,7 +122,7 @@ def choose_index(scene, index="auto"):
     if index == "auto":
         if scene.kind == "sar":
             return "sar"
-        if scene.rendered_sar:
+        if scene.rendered_sar and not scene.has("green"):
             raise ValueError(_cannot_classify(scene))
         if scene.has("green", "nir", "swir1"):
             return "consensus"
@@ -130,6 +133,8 @@ def choose_index(scene, index="auto"):
         raise ValueError(_cannot_classify(scene))
     need = {"ndwi": ("green", "nir"), "mndwi": ("green", "swir1"), "consensus": ("green", "nir", "swir1"),
             "sar": ()}[index]
+    if index == "sar" and scene.mixed:
+        scene.kind, scene.family = "sar", "s1"     # the user chose the radar files of a mixed selection
     if index == "sar" and scene.kind != "sar":
         raise ValueError("SAR thresholding needs a Sentinel-1 product (VV band or a Sentinel-1 rendered image).")
     if need and not scene.has(*need):

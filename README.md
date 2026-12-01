@@ -91,7 +91,8 @@ flood edge, doubtful cells).
 ## Validation (summary)
 
 - **Classification.** All 446 hand-labelled chips of Sen1Floods11 (11 flood events), fully
-  automatic: Sentinel-2 CSI 0.74 (F1 0.85, area bias 1.01), Sentinel-1 VV CSI 0.45.
+  automatic: Sentinel-2 CSI 0.76 (F1 0.86, false alarms 9 %), Sentinel-1 VV CSI 0.45. A dry scene
+  (Mai Mahiu, 12 May 2024) maps 0.06 km² of ponds and no flood.
 - **Depth.** Known water surfaces were imposed on FABDEM, ALOS, TanDEM-X and GLO-30 + HAND at
   Nyando and Mai Mahiu, and the GEM 15 m DTM was compared with them. The P10–P90 band covers about 77–95 % of the true depths
   for valley-type floods.

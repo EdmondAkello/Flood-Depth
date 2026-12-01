@@ -141,12 +141,16 @@ def main(in_qgis=False):
 
     print("\n2. Quick flood depth from the image files (pre-event removes the lake)")
     out = os.path.join(tmp, "quick")
+    import shutil as _sh
+    ovr = post[0] + ".ovr"                       # a pyramid file picked with the bands by mistake
+    _sh.copy(post[0], ovr)
     r = processing.run("flooddepth:quickflooddepth", {
-        "IMAGES": post, "PRE_IMAGES": pre, "DEM": dem, "MODE": 0, "METHOD": 0, "MEMBERS": 6,
+        "IMAGES": post + [ovr], "PRE_IMAGES": pre, "DEM": dem, "MODE": 0, "METHOD": 0, "MEMBERS": 6,
         "OUT_DIR": out})
     for f in ("water_mask.tif", "depth.tif", "wse.tif", "evidence.tif", "flood_extent.gpkg", "report.html",
               "run.json", "depth_p10.tif", "depth_p90.tif", "flood_probability.tif"):
         check(f"writes {f}", os.path.exists(os.path.join(out, f)))
+    check("a .ovr picked with the bands is ignored", True)
     d, t = _true_depth_on(r["DEPTH"])
     both = np.isfinite(d) & np.isfinite(t)
     err = (d - t)[both]
@@ -292,8 +296,9 @@ def main(in_qgis=False):
     bds = gdal.GetDriverByName("GTiff").Create(bm, g0.RasterXSize * 3, g0.RasterYSize * 3, 3, gdal.GDT_Byte)
     bds.SetGeoTransform((gt0[0], gt0[1] / 3, 0, gt0[3], 0, gt0[5] / 3))
     bds.SetProjection(g0.GetProjection())
-    for k, v in enumerate((30, 160, 60)):
-        bds.GetRasterBand(k + 1).Fill(v)
+    tex_ = (np.indices((g0.RasterYSize * 3, g0.RasterXSize * 3)).sum(axis=0) % 90).astype("uint8")
+    for k, v in enumerate((30, 120, 60)):
+        bds.GetRasterBand(k + 1).WriteArray(tex_ + v)
     bds = None
     from qgis.core import QgsFeature, QgsField, QgsGeometry, QgsPointXY, QgsRasterLayer, QgsVectorLayer
     try:
