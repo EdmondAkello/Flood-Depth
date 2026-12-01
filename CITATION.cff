@@ -13,6 +13,14 @@ authors:
     given-names: Edmond Francis Oduor
     email: akelloedmond@gmail.com
     orcid: "https://orcid.org/0009-0009-5901-4574"
+doi: "10.5281/zenodo.24721636"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24721636"
+    description: "Concept DOI: all versions (resolves to the latest)"
+  - type: doi
+    value: "10.5281/zenodo.24721637"
+    description: "Version 0.5.0"
 version: 0.5.0
 date-released: "2026-12-01"
 license: GPL-3.0-or-later
