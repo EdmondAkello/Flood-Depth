@@ -84,6 +84,23 @@ def main():
     except ValueError as exc:
         check("a whole GEM tile is refused with advice", "area of interest" in str(exc))
 
+    print("\n5. An image is not a DEM")
+    from osgeo import gdal
+    rgb = os.path.join(d, "dem_looking.tif")
+    gdal.GetDriverByName("GTiff").Create(rgb, 20, 20, 3, gdal.GDT_Byte).FlushCache()
+    try:
+        DM.dem_source([rgb])
+        check("an 8-bit 3-band image is refused as the DEM", False)
+    except ValueError as exc:
+        check("an 8-bit 3-band image is refused as the DEM", "not a DEM" in str(exc))
+    named = os.path.join(d, "2024-05-05_Sentinel-2_L2A_False_color.tif")
+    gdal.GetDriverByName("GTiff").Create(named, 20, 20, 1, gdal.GDT_Float32).FlushCache()
+    try:
+        DM.dem_source([named])
+        check("a file named like a satellite product is refused as the DEM", False)
+    except ValueError as exc:
+        check("a file named like a satellite product is refused as the DEM", "satellite" in str(exc))
+
 
 if __name__ == "__main__":
     main()

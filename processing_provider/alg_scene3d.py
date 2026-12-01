@@ -13,6 +13,7 @@ from qgis.core import (
     QgsProcessingParameterMultipleLayers,
 )
 
+from . import drape as DR
 from .base import FloodDepthAlgorithm, _crs_wkt
 
 
@@ -31,6 +32,11 @@ class Scene3dAlgorithm(FloodDepthAlgorithm):
             "<b>Shows</b> the terrain draped with the satellite image (or a hillshade), permanent water and "
             "doubtful cells painted on it, the water surface coloured by depth (the run's map colours), the flood "
             "edge, and any line or polygon layers you add (roads, rivers, the area of interest).\n\n"
+            "<b>Basemap</b>: pick any map layer - Esri World Imagery or Google Satellite added as an XYZ layer, a "
+            "drone orthophoto, a WMS - and it is rendered over the scene at up to 4096 px and draped on the terrain "
+            "with its attribution in the corner. The scene embeds a copy of the imagery: check the provider's terms "
+            "before sharing the HTML.\n\n"
+            "<b>Places</b>: a point layer (towns, schools, hospitals, gauges) is shown as pins with their names.\n\n"
             "<b>In the viewer</b>: drag to rotate, right-drag to pan, wheel to zoom; switch layers and their "
             "opacity; change the vertical exaggeration; click the water to read its level and depth; saved views; "
             "PNG and A3 sheet export.\n\n"
@@ -45,12 +51,16 @@ class Scene3dAlgorithm(FloodDepthAlgorithm):
         self.addParameter(QgsProcessingParameterMultipleLayers(
             "LINES", "Line or polygon layers to draw on the terrain (roads, rivers, boundaries)",
             Qgis.ProcessingSourceType.Vector, optional=True))
+        DR.add_parameters(self)
         self.number("DETAIL", "Level of detail (vertices per surface, thousands)", "int", 600, 50, 4000)
         self.number("VE", "Vertical exaggeration (0 = automatic)", "double", 0.0, 0.0, 50.0)
         self.addParameter(self.advanced(QgsProcessingParameterBoolean(
             "OPEN", "Open the scene in the browser when done", defaultValue=False)))
         self.addParameter(QgsProcessingParameterFileDestination(
             "OUTPUT", "3D scene", "HTML files (*.html)", optional=True))
+
+    def prepareAlgorithm(self, parameters, context, feedback):
+        return DR.prepare(self, parameters, context)
 
     def processAlgorithm(self, parameters, context, feedback):
         from ..core import raster as R
@@ -70,11 +80,13 @@ class Scene3dAlgorithm(FloodDepthAlgorithm):
             wkts = [f.geometry().asWkt() for f in layer.getFeatures() if not f.geometry().isEmpty()]
             if wkts:
                 lines.append((layer.name(), layer.name(), wkts, _crs_wkt(layer.crs()), palette[i % len(palette)]))
+        extras = DR.scene_extras(self, parameters, context, feedback, run_dir)
         feedback.setProgressText("Building the 3D scene")
         try:
             info = scene_from_folder(run_dir, out, max_vertices=1000 * self.parameterAsInt(parameters, "DETAIL", context),
                                      extra_lines=lines,
-                                     vertical_exaggeration=self.parameterAsDouble(parameters, "VE", context) or None)
+                                     vertical_exaggeration=self.parameterAsDouble(parameters, "VE", context) or None,
+                                     **extras)
         except (ValueError, RuntimeError, KeyError, OSError, R.RasterError) as exc:
             raise QgsProcessingException(f"The 3D scene could not be written: {exc}")
         feedback.pushInfo(f"3D scene: {info['path']} ({info['size_mb']} MB; terrain at {info['cell_m']:g} m, "

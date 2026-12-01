@@ -77,6 +77,31 @@ def _overlap_share(bounds, extent, extent_wkt, wkt):
     return (i[2] - i[0]) * (i[3] - i[1]) / max(1e-9, (e[2] - e[0]) * (e[3] - e[1]))
 
 
+IMAGE_WORDS = ("sentinel", "landsat", "true_color", "false_color", "natural_color", "_b0", "_b1", "_b8a",
+               "ndwi", "ndvi", "mndwi", "moisture_index")
+
+
+def check_is_dem(path):
+    """Raise ValueError when `path` is plainly an image, not elevations: an
+    8-bit file with 3 or more bands (a rendered colour composite), or a file
+    named like a satellite product. A wrong DEM gives depths of tens of metres
+    with no error otherwise."""
+    gdal = _gdal()
+    with R.quiet():
+        ds = gdal.Open(str(path))
+    if ds is None:
+        return
+    name = os.path.basename(str(path)).lower()
+    dtype = ds.GetRasterBand(1).DataType
+    if ds.RasterCount >= 3 and dtype == gdal.GDT_Byte:
+        raise ValueError(f"{os.path.basename(str(path))} is an 8-bit image with {ds.RasterCount} bands, not a "
+                         "DEM. Give the elevation raster (FABDEM, GEM 15 m, Copernicus GLO-30, LiDAR) in the DEM "
+                         "field; the satellite image goes in the post-event image field.")
+    if any(w in name for w in IMAGE_WORDS):
+        raise ValueError(f"{os.path.basename(str(path))} is named like a satellite image or index, not a DEM. "
+                         "Give the elevation raster in the DEM field (rename the file if it really is a DEM).")
+
+
 def dem_source(paths, extent=None, extent_wkt=None):
     """(path GDAL can open, notes): the single DEM, or a VRT of the tiles.
 
@@ -85,6 +110,8 @@ def dem_source(paths, extent=None, extent_wkt=None):
     paths = [str(p) for p in paths if p]
     if not paths:
         raise ValueError("Give the DEM.")
+    for p in paths:
+        check_is_dem(p)
     if len(paths) == 1:
         return paths[0], []
     notes = []
@@ -243,6 +270,53 @@ def audit(dem, flood=None):
 
 # -- prepare ---------------------------------------------------------------
 
+CREATION = ["COMPRESS=DEFLATE", "ZLEVEL=1", "PREDICTOR=3", "TILED=YES", "BLOCKXSIZE=512", "BLOCKYSIZE=512",
+            "BIGTIFF=IF_SAFER", "NUM_THREADS=ALL_CPUS"]
+AUDIT_WINDOW = 3000
+
+
+def warp_memory_mb():
+    """Warp working memory: a quarter of the free RAM, 256 MB to 4 GB.
+    The default (64 MB) makes GDAL warp in thousands of small chunks."""
+    gb = available_memory_gb()
+    return int(min(4096, max(256, (gb or 2.0) * 1024 / 4)))
+
+
+class _cache:
+    """Raise GDAL_CACHEMAX (MB) for the duration of a write."""
+    def __init__(self, mb):
+        self.mb = str(int(mb))
+
+    def __enter__(self):
+        gdal = _gdal()
+        self.old = gdal.GetConfigOption("GDAL_CACHEMAX")
+        gdal.SetConfigOption("GDAL_CACHEMAX", self.mb)
+
+    def __exit__(self, *exc):
+        _gdal().SetConfigOption("GDAL_CACHEMAX", self.old)
+        return False
+
+
+def _estimate_cells(bounds, area, area_wkt, target_wkt, cell):
+    b = bounds if bounds is not None else R.transform_bounds(area, area_wkt, target_wkt)
+    return max(0.0, (b[2] - b[0]) / cell) * max(0.0, (b[3] - b[1]) / cell)
+
+
+def _audit_sample(band):
+    """(central window at full resolution for the audit, valid share from a
+    decimated read). Never reads the whole raster: a prepared country-wide
+    DEM can be several GB."""
+    nx, ny = band.XSize, band.YSize
+    w, h = min(nx, AUDIT_WINDOW), min(ny, AUDIT_WINDOW)
+    x0, y0 = (nx - w) // 2, (ny - h) // 2
+    a = band.ReadAsArray(x0, y0, w, h).astype("float32")
+    a[a == OUT_NODATA] = np.nan
+    f = max(1, int(math.ceil(max(nx, ny) / 2000.0)))
+    s = band.ReadAsArray(0, 0, nx, ny, buf_xsize=max(1, nx // f), buf_ysize=max(1, ny // f))
+    valid = float((s != OUT_NODATA).mean()) if s is not None and s.size else 0.0
+    return a, valid
+
+
 def prepare_dem(paths, out_path, clip_bounds=None, clip_wkt=None, buffer_m=1000.0, cell_m=0.0,
                 target_wkt=None, resampling="bilinear", progress=None):
     """Merge DEM tiles, clip to `clip_bounds` (+ buffer), reproject to
@@ -273,8 +347,8 @@ def prepare_dem(paths, out_path, clip_bounds=None, clip_wkt=None, buffer_m=1000.
     cell = float(cell_m) if cell_m and cell_m > 0 else max(0.5, round(native * 2.0) / 2.0)
     opts = dict(format="GTiff", dstSRS=target_wkt, xRes=cell, yRes=cell, targetAlignedPixels=True,
                 resampleAlg=resampling, outputType=gdal.GDT_Float32, dstNodata=OUT_NODATA,
-                creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "PREDICTOR=3", "BIGTIFF=IF_SAFER"],
-                multithread=True, warpMemoryLimit=512)
+                creationOptions=CREATION, multithread=True, warpMemoryLimit=warp_memory_mb(),
+                warpOptions=["NUM_THREADS=ALL_CPUS"])
     nd = ds.GetRasterBand(1).GetNoDataValue()
     opts["srcNodata"] = nd if nd is not None else float("nan")
     if clip_bounds is not None:
@@ -294,22 +368,36 @@ def prepare_dem(paths, out_path, clip_bounds=None, clip_wkt=None, buffer_m=1000.
         opts["targetAlignedPixels"] = False
         notes.append("The DEM is already in the target CRS at the target cell size: its cells were copied, "
                      "not resampled.")
+    est = _estimate_cells(opts.get("outputBounds"), area, area_wkt, target_wkt, cell)
+    if est > R.MAX_CELLS:
+        notes.append(f"The prepared DEM will have about {est / 1e6:,.0f} million cells "
+                     f"({est * 4 / 1e9:.1f} GB uncompressed): this takes a while. Draw a clip extent around the "
+                     "flood (plus a buffer) for a DEM that prepares in seconds and loads quickly.")
     if progress is not None:
-        opts["callback"] = lambda frac, msg, data: (progress(frac, "Warping the DEM") or 1)
+        def _cb(frac, msg, data):
+            progress(frac, "Writing the prepared DEM")
+            return 1
+        opts["callback"] = _cb
     if os.path.exists(out_path):
         gdal.GetDriverByName("GTiff").Delete(out_path)
-    with R.quiet():
-        out = gdal.Warp(str(out_path), ds, options=gdal.WarpOptions(**opts))
+    with R.quiet(), _cache(1024):
+        if same_grid:
+            b = opts["outputBounds"]
+            out = gdal.Translate(str(out_path), ds, options=gdal.TranslateOptions(
+                format="GTiff", projWin=[b[0], b[3], b[2], b[1]], outputType=gdal.GDT_Float32,
+                noData=OUT_NODATA, creationOptions=CREATION, callback=opts.get("callback")))
+        else:
+            out = gdal.Warp(str(out_path), ds, options=gdal.WarpOptions(**opts))
     if out is None:
         raise R.RasterError("gdal.Warp failed to write the prepared DEM.")
     gt = out.GetGeoTransform()
     band = out.GetRasterBand(1)
+    band.SetNoDataValue(OUT_NODATA)
     try:
-        band.ComputeStatistics(False)
+        band.ComputeStatistics(True)
     except RuntimeError:
         pass
-    a = band.ReadAsArray()
-    a = np.where(a == OUT_NODATA, np.nan, a).astype("float32")
+    a, valid = _audit_sample(band)
     warns, figures = audit(a)
     out.SetMetadata({"FLOODDEPTH_DEM_PREP": f"{len(paths)} input file(s), {dst.GetName()}, {cell:g} m, "
                                             f"{resampling}" + (f", buffer {buffer_m:g} m" if clip_bounds else ""),
@@ -317,7 +405,7 @@ def prepare_dem(paths, out_path, clip_bounds=None, clip_wkt=None, buffer_m=1000.
     info = {"output": str(out_path), "inputs": [str(p) for p in paths], "crs": dst.GetName(),
             "cell_m": cell, "native_cell_m": round(native, 2), "cols": out.RasterXSize, "rows": out.RasterYSize,
             "bounds": [gt[0], gt[3] + out.RasterYSize * gt[5], gt[0] + out.RasterXSize * gt[1], gt[3]],
-            "valid_share": float(np.isfinite(a).mean()), "resampling": resampling, "notes": notes,
+            "valid_share": valid, "resampling": resampling, "notes": notes,
             "warnings": warns, "audit": figures}
     out.FlushCache()
     out = None

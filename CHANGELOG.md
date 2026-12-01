@@ -4,6 +4,39 @@ All notable changes to FloodDepth are recorded here.
 
 ## [Unreleased]
 
+### Added (from the first trial review)
+- **Basemap drape in the 3D scene**: any map layer (Esri World Imagery or Google Satellite added as an XYZ
+  layer, a drone orthophoto, a WMS) is rendered over the scene at up to 4096 px and draped on the terrain as a
+  texture at its own resolution - no longer limited to the mesh cell - with its attribution in the corner
+  (from the layer, or typed). Quick flood depth and Export 3D scene.
+- **Places in the 3D scene**: a point layer (towns, schools, hospitals, gauges) shown as pins with their names.
+- **Refined depth** (`depth_refined.tif`, 2x by default, up to 4x): the water surface interpolated bilinearly
+  to a finer grid minus the DEM read on that grid; the flood edge is the 0.5 contour of the interpolated
+  mask, so the staircase edge of 30 m cells becomes a smooth one.
+- **Cloud and shadow masks from the image download**: a Sentinel-2 Scene Classification (SCL), cloud mask
+  (CLM) or cloud probability (CLP) file given with the bands masks cloud, cirrus and cloud shadow.
+- Loaded rasters are shown with **bilinear resampling** (continuous rasters; classes stay crisp); every
+  output of a run is **loaded into the map in its own layer group** (on by default).
+
+### Changed (from the first trial review)
+- **No more water on bright land, haze and thin cloud**: pixels brighter in SWIR1 than open water ever is
+  (B11 > 0.15) are left out of the threshold and of the water (cut-off swept 0.10-0.25 on the 446
+  Sen1Floods11 chips; with the shadow rule below the pooled CSI goes from 0.737 to 0.759 and false alarms
+  from 15.7 % to 9.3 %; `docs/validation/sen1floods11_review_2026-12.json`).
+  Mai Mahiu 12 May 2024 in water mode no longer maps cloud edges as 1.4 km2 of water with depths of 113 m.
+- **Cloud shadow**: when the threshold is uncertain (eta < 0.65), within 1.5 km of cloud only NDWI > 0 counts
+  as water (shadowed land keeps NIR above green; shadowed water stays above 0).
+- **The DEM field refuses an image**: an 8-bit file with 3+ bands, or a file named like a satellite product
+  (Sentinel, B03, NDWI ...), is refused with the reason instead of giving depths of tens of metres.
+- **A band given twice** (two downloads of one date) keeps the finer copy, then the larger one, with one note.
+- **Prepare DEM** is several times faster and no longer runs out of memory: threaded warp with working memory
+  sized to the free RAM, fast DEFLATE, 512 px tiles, a straight copy when no reprojection is needed, and the
+  audit reads a central window instead of the whole raster (a whole GEM UTM zone failed allocating 15 GB).
+  Draw a clip extent for a DEM that prepares in seconds; the tool says so when the output is very large.
+- Progress text is sent once per step (the log showed "Warping the DEM" a hundred times).
+- **Report maps are sharper**: small frames are supersampled to about 1600 px - the image backdrop at its own
+  detail, depth and flood edge interpolated bilinearly.
+
 ### Added
 - **Interactive 3D scene** (`scene3d.html`, written by Quick flood depth; on by default): the terrain draped
   with the satellite image (or a hillshade), permanent water and doubtful cells painted on it, the water

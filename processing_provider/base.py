@@ -119,11 +119,15 @@ class FloodDepthAlgorithm(QgsProcessingAlgorithm):
 
     def progress(self, feedback):
         """Adapt core's progress(fraction, message) to QGIS feedback."""
+        last = [None]
+
         def _p(fraction, message=""):
             if feedback.isCanceled():
                 raise QgsProcessingException("Cancelled by user.")
             feedback.setProgress(int(max(0.0, min(1.0, fraction)) * 100))
-            if message:
+            if message and message != last[0]:
+                # QGIS logs every progress text: send each step once, not once per tick
+                last[0] = message
                 feedback.setProgressText(message)
         return _p
 
@@ -132,17 +136,24 @@ class FloodDepthAlgorithm(QgsProcessingAlgorithm):
 
     # -- outputs ------------------------------------------------------
 
-    def load_raster(self, context, path, name, style=None):
-        """Add a raster to the project when the algorithm finishes, styled."""
+    def _details(self, context, name, group):
         from qgis.core import QgsProcessingContext
         details = QgsProcessingContext.LayerDetails(name, context.project(), name)
+        if group:
+            details.groupName = group      # one layer group per run (QGIS 3.32+)
+            self._sort = getattr(self, "_sort", 0) + 1
+            details.layerSortKey = self._sort
+        return details
+
+    def load_raster(self, context, path, name, style=None, group=None):
+        """Add a raster to the project when the algorithm finishes, styled."""
+        details = self._details(context, name, group)
         if style is not None:
             details.setPostProcessor(style.instance)
         context.addLayerToLoadOnCompletion(path, details)
 
-    def load_vector(self, context, uri, name):
-        from qgis.core import QgsProcessingContext
-        context.addLayerToLoadOnCompletion(uri, QgsProcessingContext.LayerDetails(name, context.project(), name))
+    def load_vector(self, context, uri, name, group=None):
+        context.addLayerToLoadOnCompletion(uri, self._details(context, name, group))
 
 
 class RasterStyle(object):
@@ -164,12 +175,17 @@ class RasterStyle(object):
             stops[-1] = (stops[-1][0], stops[-1][1], stops[-1][2] + "+")
         else:
             stops = {"depth": self.DEPTH, "prob": self.PROB}.get(kind)
+        self.kind = kind
+
+        smooth = kind != "palette"
 
         class _P(QgsProcessingLayerPostProcessorInterface):
             def postProcessLayer(self, layer, context, feedback):
                 try:
+                    if smooth:
+                        RasterStyle.bilinear(layer)
                     if stops is None:
-                        return  # palette rasters carry their own colour table
+                        return  # palette rasters carry their own colour table; "plain" keeps the default
                     from qgis.core import (QgsColorRampShader, QgsRasterShader,
                                            QgsSingleBandPseudoColorRenderer)
                     from qgis.PyQt.QtGui import QColor
@@ -188,3 +204,15 @@ class RasterStyle(object):
                     feedback.pushInfo(f"(style not applied: {exc})")
         self.instance = _P()
         RasterStyle._keep.append(self)
+
+    @staticmethod
+    def bilinear(layer):
+        """Display continuous rasters (depth, levels, probability) with bilinear
+        resampling of the values, so 30 m cells do not show as blocks when zoomed in."""
+        from qgis.core import QgsRasterDataProvider
+        dp = layer.dataProvider()
+        m = QgsRasterDataProvider.ResamplingMethod.Bilinear
+        if dp.enableProviderResampling(True):
+            dp.setZoomedInResamplingMethod(m)
+            dp.setZoomedOutResamplingMethod(m)
+            layer.setResamplingStage(Qgis.RasterResamplingStage.Provider)

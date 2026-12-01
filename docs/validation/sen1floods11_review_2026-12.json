@@ -1,0 +1,22 @@
+{
+ "dataset": "Sen1Floods11 v1.1 HandLabeled, 446 Sentinel-2 L1C chips, 11 flood events (Bonafilia et al. 2020)",
+ "benchmark": "benchmarks/sen1floods11.py, configuration 'S2 automatic (NDWI + confident MNDWI, edge Otsu)'",
+ "pooled": {
+  "before (0.4.1)":                              {"csi": 0.737, "f1": 0.849, "hit_rate": 0.854, "false_alarm_ratio": 0.157, "refused": 90},
+  "SWIR1 guard 0.10":                            {"csi": 0.749, "f1": 0.856, "hit_rate": 0.793, "false_alarm_ratio": 0.069, "refused": 109},
+  "SWIR1 guard 0.12":                            {"csi": 0.760, "f1": 0.864, "hit_rate": 0.816, "false_alarm_ratio": 0.083, "refused": 102},
+  "SWIR1 guard 0.15 (chosen)":                   {"csi": 0.762, "f1": 0.865, "hit_rate": 0.837, "false_alarm_ratio": 0.105, "refused": 93},
+  "SWIR1 guard 0.20":                            {"csi": 0.754, "f1": 0.860, "hit_rate": 0.852, "false_alarm_ratio": 0.132, "refused": 91},
+  "SWIR1 guard 0.25":                            {"csi": 0.746, "f1": 0.855, "hit_rate": 0.854, "false_alarm_ratio": 0.145, "refused": 90},
+  "guard 0.15 + shadow rule always, 1.5 km":     {"csi": 0.753, "f1": 0.859, "hit_rate": 0.810, "false_alarm_ratio": 0.085, "refused": 98},
+  "guard 0.15 + shadow rule always, 0.75 km":    {"csi": 0.753, "f1": 0.859, "hit_rate": 0.810, "false_alarm_ratio": 0.085, "refused": 98},
+  "guard 0.15 + shadow rule when eta < 0.65 (chosen)": {"csi": 0.759, "f1": 0.863, "hit_rate": 0.822, "false_alarm_ratio": 0.093, "refused": 95}
+ },
+ "dry_scene_check": {
+  "scene": "Mai Mahiu, Sentinel-2 L2A 12 May 2024 (no standing water), water mode, FABDEM",
+  "before (0.4.1)": {"flooded_km2": 1.39, "max_depth_m": 113.5, "ndwi_threshold": -0.201, "eta": 0.62},
+  "after":          {"flooded_km2": 0.06, "max_depth_m": 1.4,   "ndwi_threshold": -0.184, "eta": 0.64,
+                     "note": "the remaining water is ponds and dams (NDWI > 0); cloud edges (SWIR1 0.46) and cloud shadow no longer map as water"}
+ },
+ "nyando_check": {"scene": "Nyando, Sentinel-2 L2A 5 May 2024 raw bands, FABDEM", "before_km2": 19.7, "after_km2": 20.6}
+}

@@ -27,8 +27,9 @@ No external programs and no pip installs: it uses NumPy and the GDAL bindings th
   says what each flooded cell is based on.
 - **Writes an HTML report** that prints to A4 PDF: maps over the satellite image, every automatic
   decision, warnings and limitations.
-- **Builds an interactive 3D scene** (one offline HTML file): the terrain draped with the image, the
-  water coloured by depth, and the mud and debris a flash flood leaves behind.
+- **Builds an interactive 3D scene** (one offline HTML file): the terrain draped with the image - or any
+  basemap layer, e.g. Esri World Imagery, at its own resolution with its attribution - the water coloured by
+  depth, the mud and debris a flash flood leaves behind, and labelled places (towns, schools, hospitals).
 - **Gives you layers to work with**: depth, water-surface, evidence and probability GeoTIFFs and valid
   flood polygons in a GeoPackage, ready for zonal statistics, depth-class polygons, KML or DXF.
 - **Handles national DEMs.** FABDEM, Copernicus GLO-30, ALOS, TanDEM-X, the **Google GEM 15 m DTM**
@@ -82,7 +83,7 @@ The 0.3 algorithm ids are kept.
 
 ## Outputs
 
-`depth.tif`, `wse.tif`, `evidence.tif`, `depth_p10/p50/p90.tif`, `flood_probability.tif`,
+`depth.tif`, `depth_refined.tif` (smooth edges on a finer grid), `wse.tif`, `evidence.tif`, `depth_p10/p50/p90.tif`, `flood_probability.tif`,
 `water_mask.tif`, `flood_extent.gpkg`, `report.html` (print to PDF), `scene3d.html` (interactive 3D)
 and `run.json` (every number and decision). The report's map colours can be set in the dialog (depth ramp, permanent water,
 flood edge, doubtful cells).

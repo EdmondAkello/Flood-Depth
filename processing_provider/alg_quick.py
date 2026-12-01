@@ -2,6 +2,8 @@
 # FloodDepth - Licensed under the GNU General Public License v3 or later.
 """Quick flood depth: satellite image(s) or a flood extent + DEM -> depth."""
 
+import os
+
 from qgis.core import (
     Qgis,
     QgsProcessingException,
@@ -20,6 +22,7 @@ from qgis.core import (
 
 from qgis.PyQt.QtGui import QColor
 
+from . import drape as DR
 from .base import FloodDepthAlgorithm, RasterStyle
 
 MODES = ["water", "trace"]
@@ -50,7 +53,8 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
             "<b>1. Image.</b> Select the downloaded files as they are: Copernicus / EO Browser 'Raw' bands "
             "(B03, B08, B11 ...), Sentinel-2 SAFE, Landsat SR_B3 ..., a multiband stack, or Sentinel-1 VV / VH. "
             "Bands are recognised from file names and metadata. True-colour images and rendered SAR pictures "
-            "are refused with the reason. Or give a flood-extent polygon layer instead.\n\n"
+            "are refused with the reason. Add the Scene Classification (SCL) or cloud mask (CLM) file of the "
+            "same date to mask cloud and cloud shadow exactly. Or give a flood-extent polygon layer instead.\n\n"
             "<b>2. DEM.</b> Any DEM GDAL reads: FABDEM, Copernicus GLO-30, ALOS, TanDEM-X, the Google GEM 15 m "
             "DTM or LiDAR. Tiled DEMs: pick one tile as the DEM and the rest under 'More DEM tiles' (only the "
             "cells under the image are read). Geographic DEMs are analysed in the local UTM zone.\n\n"
@@ -59,12 +63,16 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
             "interest limits the run and makes it faster. Permanent-water layers (ESA WorldCover, JRC "
             "occurrence, lakes) are excluded from the flood.\n\n"
             "<b>Method.</b> Water from NDWI + confident MNDWI (or SAR backscatter) with an edge-based Otsu "
-            "threshold; implausible thresholds are refused. Depth = water surface - DEM, the surface taken from "
-            "the terrain along the flood edge (FwDET), or from a HAND raster. A Monte Carlo ensemble with "
+            "threshold; implausible thresholds are refused. Pixels brighter in SWIR1 than water ever is (dry "
+            "soil, haze, thin cloud) and dark cloud shadow near clouds are kept out of the water. Depth = "
+            "water surface - DEM, the surface taken from the terrain along the flood edge (FwDET), or from a "
+            "HAND raster. A Monte Carlo ensemble with "
             "correlated DEM error and extent perturbation gives depth P10 / P50 / P90 and flood probability.\n\n"
-            "<b>Outputs</b> (output folder): depth.tif, flood_extent.gpkg, evidence.tif, wse.tif, "
+            "<b>Outputs</b> (output folder, loaded into the map in a layer group): depth.tif, depth_refined.tif "
+            "(smooth edges on a 2-4x finer grid), flood_extent.gpkg, evidence.tif, wse.tif, "
             "depth_p10/p50/p90.tif, flood_probability.tif, water_mask.tif, report.html (print it to PDF), "
-            "scene3d.html (interactive 3D: terrain, image, water by depth; offline), run.json.\n\n"
+            "scene3d.html (interactive 3D: terrain, image or a basemap of your choice, water by depth, labelled "
+            "places; offline), run.json.\n\n"
             "Terrain-based estimates, not a hydraulic model: read the report's warnings.")
 
     def initAlgorithm(self, config=None):
@@ -103,6 +111,10 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
         self.number("DEM_SIGMA", "DEM vertical error, 1 sigma (m; 0 = from the DEM name)", "double", 0.0, 0.0, 50.0)
         self.addParameter(QgsProcessingParameterBoolean(
             "SCENE3D", "Interactive 3D scene (scene3d.html: terrain, image and the water by depth)", defaultValue=True))
+        DR.add_parameters(self)
+        self.addParameter(QgsProcessingParameterEnum(
+            "REFINE", "Refined depth raster (smooth edges: bilinear water surface minus the DEM on a finer grid)",
+            ["Off", "2x finer cells", "3x finer cells", "4x finer cells"], defaultValue=1))
         # advanced
         self.addParameter(self.advanced(QgsProcessingParameterEnum(
             "INDEX", "Water index", ["Automatic", "NDWI + confident MNDWI (green, NIR, SWIR1)",
@@ -148,7 +160,8 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
             self.addParameter(self.advanced(QgsProcessingParameterColor(
                 key, f"Map colours: {label}", defaultValue=QColor(default), opacityEnabled=False)))
         self.addParameter(self.advanced(QgsProcessingParameterBoolean(
-            "LOAD_ALL", "Load every output (otherwise depth, extent and evidence)", defaultValue=False)))
+            "LOAD_ALL", "Load every output raster into the map (otherwise depth, extent and evidence)",
+            defaultValue=True)))
         self.addParameter(QgsProcessingParameterFolderDestination("OUT_DIR", "Output folder"))
         self.addOutput(QgsProcessingOutputRasterLayer("DEPTH", "Flood depth"))
         self.addOutput(QgsProcessingOutputVectorLayer("FLOOD_EXTENT", "Flood extent", Qgis.ProcessingSourceType.VectorPolygon))
@@ -211,7 +224,8 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
             erosion_sigma=self.parameterAsDouble(parameters, "ERO_SIGMA", context),
             seed=self.parameterAsInt(parameters, "RNG_SEED", context),
             map_style=self.map_style(parameters, context),
-            scene3d=self.parameterAsBoolean(parameters, "SCENE3D", context) if "SCENE3D" in parameters else True)
+            scene3d=self.parameterAsBoolean(parameters, "SCENE3D", context) if "SCENE3D" in parameters else True,
+            refine=1 + self.parameterAsEnum(parameters, "REFINE", context) if "REFINE" in parameters else 2)
         if method == "hand" and not opt.hand_path:
             raise QgsProcessingException("The HAND method needs a HAND raster.")
         if mode == "trace" and not opt.pre_paths:
@@ -231,6 +245,9 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
         from ..core.report import MapStyle
         return RasterStyle("depth", MapStyle.from_dict(opt.map_style).depth_stops())
 
+    def prepareAlgorithm(self, parameters, context, feedback):
+        return DR.prepare(self, parameters, context)
+
     def processAlgorithm(self, parameters, context, feedback):
         from ..core.pipeline import run_quick
         from ..core.raster import RasterError
@@ -245,17 +262,30 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
         for w in info.get("warnings", []):
             feedback.pushWarning(w)
         o = info["outputs"]
+        if opt.scene3d and o.get("scene3d") and (getattr(self, "_drape", None) is not None or parameters.get("POIS")):
+            from ..core.scene3d import scene_from_folder
+            extras = DR.scene_extras(self, parameters, context, feedback, out_dir)
+            if extras:
+                try:
+                    s3 = scene_from_folder(out_dir, o["scene3d"], max_vertices=opt.scene_max_vertices,
+                                           style=opt.map_style, **extras)
+                    info["scene3d"] = s3
+                except (ValueError, RuntimeError, OSError, RasterError) as exc:
+                    feedback.pushWarning(f"3D scene with the basemap / places not written: {exc}")
         load_all = self.parameterAsBoolean(parameters, "LOAD_ALL", context)
-        self.load_raster(context, o["depth"], "Flood depth (m)", self.depth_style(opt))
-        self.load_raster(context, o["evidence"], "Flood evidence", RasterStyle("palette"))
-        self.load_vector(context, o["extent"] + "|layername=flood_extent", "Flood extent")
+        group = f"FloodDepth - {os.path.basename(os.path.normpath(out_dir))}"
+        if o.get("depth_refined"):
+            self.load_raster(context, o["depth_refined"], "Flood depth, refined (m)", self.depth_style(opt), group)
+        self.load_raster(context, o["depth"], "Flood depth (m)", self.depth_style(opt), group)
+        self.load_raster(context, o["evidence"], "Flood evidence", RasterStyle("palette"), group)
+        self.load_vector(context, o["extent"] + "|layername=flood_extent", "Flood extent", group)
         if load_all:
-            for key, name, style in (("wse", "Water surface", None), ("p10", "Depth P10 (m)", "depth"),
+            for key, name, style in (("wse", "Water surface", "plain"), ("p10", "Depth P10 (m)", "depth"),
                                      ("p50", "Depth P50 (m)", "depth"), ("p90", "Depth P90 (m)", "depth"),
                                      ("prob", "Flood probability", "prob"), ("water_mask", "Water mask", "palette")):
                 if o.get(key):
-                    rs = self.depth_style(opt) if style == "depth" else RasterStyle(style) if style else None
-                    self.load_raster(context, o[key], name, rs)
+                    rs = self.depth_style(opt) if style == "depth" else RasterStyle(style)
+                    self.load_raster(context, o[key], name, rs, group)
         d = info.get("depth", {})
         feedback.pushInfo(f"Flooded {d.get('area_km2', 0):.3f} km2, mean depth {d.get('mean_m', float('nan')):.2f} m, "
                           f"P90 {d.get('p90_m', float('nan')):.2f} m. Report: {o['report']}")
