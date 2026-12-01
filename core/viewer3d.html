@@ -99,7 +99,7 @@
   <div class="row"><label><input type="checkbox" id="showlabels" checked> Labels</label></div>
   <div id="groundbox" style="display:none"><h2>Ground</h2>
     <div class="row"><span style="flex:1">Colour</span><select id="groundmode">
-      <option value="terrain">Terrain (elevation tint, hillshade)</option><option value="exported">As exported</option><option value="grey">Grey, hillshaded</option></select></div>
+      <option value="terrain">Terrain (elevation tint, hillshade)</option><option value="exported">As exported</option><option value="basemap">Basemap (draped image)</option><option value="grey">Grey, hillshaded</option></select></div>
     <div class="row"><label style="flex:1"><input type="checkbox" id="contours" checked> Contours every</label>
       <input id="contourint" type="number" min="0.1" step="any" style="width:4.5em"><span id="contourunit"></span></div>
     <div class="row"><label><input type="checkbox" id="contourdesign"> Contours on designs too</label></div>
@@ -530,7 +530,7 @@ function render(width, height) {
     gl.uniform1f(gl.getUniformLocation(meshProgram, "lift"), s.info.lift || 0);
     gl.uniform1f(gl.getUniformLocation(meshProgram, "alpha"), s.opacity);
     gl.uniform1i(gl.getUniformLocation(meshProgram, "road"), s.road ? 1 : 0);
-    const drapeOn = drapeTexture && s.info.id === "terrain" && ground.mode === "exported";
+    const drapeOn = drapeTexture && s.info.id === "terrain" && ground.mode === "basemap";
     gl.uniform1i(gl.getUniformLocation(meshProgram, "useDrape"), drapeOn ? 1 : 0);
     if (drapeOn) {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, drapeTexture);
@@ -830,6 +830,7 @@ if (groundZ) {
   const unit = (S.units && S.units.vertical && S.units.vertical !== "unknown") ? ({ meter: "m", foot: "ft", USSurveyFoot: "ftUS" }[S.units.vertical] || S.units.vertical) : "";
   const box = document.getElementById("groundbox"), mode = document.getElementById("groundmode"), cb = document.getElementById("contours");
   const iv = document.getElementById("contourint"), dz = document.getElementById("contourdesign"), meta = document.getElementById("contourmeta");
+  if (!(S.drape && S.drape.image)) { const o = mode.querySelector('option[value="basemap"]'); if (o) o.remove(); if (ground.mode === "basemap") ground.mode = "exported"; }
   box.style.display = ""; mode.value = ground.mode; cb.checked = ground.contours; iv.value = ground.interval; document.getElementById("contourunit").textContent = unit;
   const note = () => { meta.textContent = `Ground ${groundZ[0].toFixed(0)}–${groundZ[1].toFixed(0)} ${unit}; every 5th contour is heavier (${(ground.interval * 5).toPrecision(3).replace(/\.0+$/, "")} ${unit}).`; };
   note();
@@ -879,7 +880,7 @@ function legendRows() {
   let groundShown = false;
   for (const s of S.surfaces) {
     const st = s.style; if (!st || !st.classes || layerHidden(s)) continue;
-    if (groundZ && groundInfo(s) && ground.mode !== "exported") {
+    if (groundZ && groundInfo(s) && !["exported", "basemap"].includes(ground.mode)) {
       if (!groundShown) { rows.push({ head: "Ground" }); if (ground.mode === "terrain") rows.push({ ramp: true, text: `${groundZ[0].toFixed(0)} – ${groundZ[1].toFixed(0)} elevation` }); groundShown = true; }
       continue;
     }

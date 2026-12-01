@@ -212,7 +212,9 @@ filter</td></tr>
 <p>True-colour pictures and rendered SAR images hold display colours, not reflectance; they are refused with the reason.
 Clouds are masked using the blue band (B02), so give it. For exact cloud and <b>cloud shadow</b> masking, also download
 the <b>Scene Classification (SCL)</b> layer of the same date (or the cloud mask CLM / cloud probability CLP) and select
-it with the bands: classes 3 (shadow), 8–9 (cloud) and 10 (cirrus) are masked. Give each band once; when a band is given
+it with the bands: classes 3 (shadow), 8–9 (cloud) and 10 (cirrus) are masked. Pyramid and metadata files picked with the bands (<code>.ovr</code>, <code>.aux.xml</code>) are ignored, so you can
+select a whole folder. Radar and optical files together: the optical bands are used (choose the SAR water index for
+the radar); run them separately to compare. Give each band once; when a band is given
 twice (two downloads of one date) the finer copy is used and the log says so.</p>
 <p class="note"><b>The DEM field takes elevations only.</b> An 8-bit image with three bands, or a file named like a
 satellite product (Sentinel, B03, NDWI ...), is refused there: an image read as terrain gives depths of tens of
@@ -362,6 +364,10 @@ detail with <i>Export 3D scene</i> (section 16).</p>
 scene at up to 4096 pixels and draped on the terrain as a texture at its own resolution - a 1 m basemap shows roofs,
 fields and roads that the 30 m terrain mesh cannot - with its attribution in the bottom-right corner (taken from the
 layer, or typed in <i>basemap attribution</i>). Without a basemap the post-event satellite image is draped.</p>
+<p>The scene opens on the basemap; switch between it and the satellite image under <i>Ground colour</i>
+(<i>Basemap (draped image)</i> / <i>As exported</i>). If the basemap comes back as one flat colour - the tiles did not
+load (offline, rate-limited) - the image is draped instead and the log says so: pan the map over the area once so the
+tiles load, then run <i>Export 3D scene</i>.</p>
 <p class="note"><b>Check the provider's terms before sharing a scene with a commercial basemap.</b> The HTML embeds a
 rendered copy of the imagery. Esri's basemap terms, for example, allow screen captures and printed maps with attribution
 to Esri and its data providers but not redistributing basemap tiles; Google's are stricter. Sentinel-2 imagery is free

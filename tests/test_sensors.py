@@ -57,6 +57,15 @@ def test_names():
     check("one note for the duplicates", sum("given twice" in n for n in sc.notes) == 1)
     ps = [b10.format(x) for x in ("B03", "B08", "B11")] + ["2024-05-05-00_00_2024-05-05-23_59_Sentinel-2_L2A_SCL.tiff"]
     sc = ident(ps, [info(p, 2, alpha=2) for p in ps])
+    s1 = "2024-05-06-00_00_2024-05-06-23_59_Sentinel-1_AWS-IW-VVVH_{}_(Raw).tiff"
+    pm = [b10.format(x) for x in ("B03", "B08", "B11")] + [s1.format("VV"), s1.format("VH")]
+    sm = ident(pm, [info(p, 2, alpha=2, dtype="UInt16" if "Sentinel-1" in p else "Byte") for p in pm])
+    from ..core import imagery as IMG
+    check("radar + optical together: the optical bands are used", sm.kind == "bands" and sm.mixed
+          and IMG.choose_index(sm, "auto") == "consensus", f"{sm.kind} {IMG.choose_index(sm, 'auto')}")
+    check("...and the radar when the SAR index is chosen", IMG.choose_index(sm, "sar") == "sar" and sm.kind == "sar")
+    check("overview / metadata files are not inputs", IMG.SIDECARS and all(
+        p.lower().endswith(IMG.SIDECARS) for p in ("a_B03_(Raw).tiff.ovr", "a_B03_(Raw).tiff.aux.xml")))
     check("Scene Classification (SCL) recognised as a cloud mask, not a band", sc.sources.get("scl", ("",))[0].endswith(
         "SCL.tiff") and "SCL" not in "".join(v[0] for k, v in sc.sources.items() if k != "scl"))
 

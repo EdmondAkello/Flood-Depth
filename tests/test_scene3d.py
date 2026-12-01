@@ -71,8 +71,9 @@ def main():
     ds = gdal.GetDriverByName("GTiff").Create(hi, 960, 720, 3, gdal.GDT_Byte)
     ds.SetGeoTransform((b[0], (b[2] - b[0]) / 960, 0, b[3], 0, -(b[3] - b[1]) / 720))
     ds.SetProjection(g.wkt)
+    tex_ = (np.indices((720, 960)).sum(axis=0) % 97).astype("uint8")
     for k in range(3):
-        ds.GetRasterBand(k + 1).WriteArray(np.full((720, 960), 60 + 50 * k, "uint8"))
+        ds.GetRasterBand(k + 1).WriteArray(tex_ + 50 * k)
     ds = None
     pts = ["POINT(502400 9898500)", "POINT(100 100)"]
     info = S3.write_scene(os.path.join(d, "t.html"), g, dem, flood, wse, depth, evidence=evid, max_vertices=5000,
@@ -90,6 +91,17 @@ def main():
     check("places inside the scene labelled, outside ones dropped", [lb["text"] for lb in pl] == ["Mai Mahiu"],
           str([lb["text"] for lb in pl]))
     check("each place has a pin", sum(ln["kind"] == "Places" for ln in data["lines"]) == 1)
+    check("the scene opens on the basemap; the image stays one click away", data.get("ground_mode") == "basemap"
+          and 'value="basemap"' in page)
+    flat = os.path.join(d, "flat.tif")
+    ds = gdal.GetDriverByName("GTiff").Create(flat, 96, 72, 3, gdal.GDT_Byte)
+    ds.SetGeoTransform((b[0], (b[2] - b[0]) / 96, 0, b[3], 0, -(b[3] - b[1]) / 72))
+    ds.SetProjection(g.wkt)
+    for k, v in enumerate((9, 25, 38)):
+        ds.GetRasterBand(k + 1).Fill(v)
+    ds = None
+    info = S3.write_scene(os.path.join(d, "f.html"), g, dem, flood, wse, depth, max_vertices=5000, drape_path=flat)
+    check("a basemap that rendered as one flat colour is not draped", info["drape_texture"] is None)
     try:
         S3.write_scene(os.path.join(d, "e.html"), g, dem, np.zeros_like(flood), wse, depth)
         check("no flood is refused", False)

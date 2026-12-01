@@ -165,14 +165,18 @@ def drape_image(drape_path, box_grid, max_px=MAX_TEXTURE):
     cell = max(native, max(w, h) / float(max_px), 1e-6)
     nx, ny = max(2, int(round(w / cell))), max(2, int(round(h / cell)))
     tg = R.Grid(nx, ny, (b[0], w / nx, 0.0, b[3], 0.0, -h / ny), box_grid.wkt)
-    bands = []
+    bands, empty = [], None
     count = R.data_band_count(R.open_dataset(drape_path))
     for k in ((1, 2, 3) if count >= 3 else (1, 1, 1)):
         a = R.warp_file(drape_path, k, tg, "bilinear")
         if a is None:
             return None, tg
+        e = ~np.isfinite(a)
+        empty = e if empty is None else (empty & e)
         bands.append(_stretch(a))
-    return np.clip(np.dstack(bands), 0, 255).astype("uint8"), tg
+    tex = np.clip(np.dstack(bands), 0, 255).astype("uint8")
+    drape_image.empty = empty      # cells the basemap does not cover (filled from the vertex colours later)
+    return tex, tg
 
 
 def _jpeg_data_url(rgb, quality=85):
@@ -262,12 +266,13 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
     if drape_path:
         try:
             tex, tex_grid = drape_image(drape_path, sub)
-            if tex is not None:
-                small = R.warp_array(tex.astype("float32")[:, :, 0], tex_grid, sub, "average")
+            if tex is not None and float(tex.reshape(-1, 3).std(axis=0).max()) < 2.0:
+                tex = None     # a flat colour: the basemap did not render (no tiles came back)
+            if tex is not None and backdrop is None:
+                # no satellite image: the basemap also gives the vertex colours
                 rgb = np.dstack([R.warp_array(tex.astype("float32")[:, :, i], tex_grid, sub, "average") / 255.0
-                                 for i in range(3)]) if small is not None else None
+                                 for i in range(3)])
                 drape = drape_credit or os.path.basename(str(drape_path))
-                backdrop = None
         except (R.RasterError, RuntimeError, ValueError):
             tex = None
     if backdrop is not None:
@@ -277,6 +282,8 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
                 rgb, drape = bd[0], bd[1]
         except Exception:  # noqa: BLE001 - the scene must not fail on the drape
             rgb = None
+    if tex is not None:
+        drape = f"{drape_credit or 'basemap'} (switch to '{drape}' under Ground colour)"
     if rgb is not None:
         ok = np.all(np.isfinite(rgb), axis=-1)
         base = np.where(ok[..., None], 255.0 * np.nan_to_num(rgb), RP._base_image(z, cell, None))
@@ -298,6 +305,13 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
         if tex is not None:
             _paint(tex, dbt, st.doubtful, 0.45)
     base = np.clip(base, 0, 255).astype("uint8")
+    if tex is not None:
+        empty = getattr(drape_image, "empty", None)
+        if empty is not None and empty.any():
+            th, tw = tex.shape[:2]
+            rr = np.minimum((np.arange(th) * base.shape[0]) // th, base.shape[0] - 1)
+            cc = np.minimum((np.arange(tw) * base.shape[1]) // tw, base.shape[1] - 1)
+            tex[empty] = base[rr[:, None], cc[None, :]][empty]
 
     t_xyz, t_faces, t_idx = grid_mesh(z, np.isfinite(z), x0, y0, cell)
     t_rgb = base[np.isfinite(z)]
@@ -426,6 +440,7 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
             "ground_mode": "exported", "contours": False,
             "surfaces": surfaces, "meshes": meshes, "lines": out_lines, "labels": labels, "views": views}
     if tex is not None:
+        data["ground_mode"] = "basemap"
         tb = tex_grid.bounds
         lo_ = rel([tb[0], tb[1], 0.0])
         hi_ = rel([tb[2], tb[3], 0.0])

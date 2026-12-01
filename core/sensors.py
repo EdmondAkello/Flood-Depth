@@ -157,6 +157,7 @@ class Scene(object):
         self.sources = {}          # role -> (path, band index)
         self.kind = None           # 'bands', 's2_false_color', 'sar', 'rgb', 'unknown'
         self.family = None
+        self.mixed = False         # optical and SAR files given together
         self.dtype = {}
         self.offset = {}           # role -> additive DN offset applied before scaling
         self.notes = []
@@ -230,7 +231,8 @@ def identify(paths, band_info_fn, overrides=None):
                 continue
             tok = band_token(i["path"])
             role = _role_from_token(tok, fam) if fam in ("s2", "landsat89", "landsat457", None) else None
-            if role is None and fam == "s1":
+            if role is None and (fam == "s1" or re.search(r"SENTINEL-?1|[_-]V[VH][_.-]", os.path.basename(i["path"]),
+                                                          re.I)):
                 n = os.path.basename(i["path"]).upper()
                 role = "vh" if re.search(r"[_-]VH[_.-]", n) else ("vv" if re.search(r"[_-]VV[_.-]", n) else None)
             if role is None:
@@ -306,7 +308,16 @@ def identify(paths, band_info_fn, overrides=None):
                             f"{'L2A (no B10)' if n_data == 12 else 'L1C'}. Check the band list.")
 
     if sc.kind is None:
-        if sc.has("vv") or sc.has("vh"):
+        optical = sc.has("green") and (sc.has("nir") or sc.has("swir1"))
+        if optical and (sc.has("vv") or sc.has("vh")):
+            # radar and optical files together: the optical bands are used (water indices are far more
+            # reliable than one radar threshold); the radar files only when the SAR index is chosen
+            sc.kind = "bands"
+            sc.mixed = True
+            sc.notes.append("Sentinel-1 radar and optical bands were given together: the optical bands are used "
+                            "and the radar files ignored (choose the SAR water index to use the radar instead). "
+                            "Run them separately to compare dates.")
+        elif sc.has("vv") or sc.has("vh"):
             sc.kind = "sar"
         elif sc.has("green") and (sc.has("nir") or sc.has("swir1")):
             sc.kind = "bands"

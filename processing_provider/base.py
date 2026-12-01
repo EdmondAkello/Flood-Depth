@@ -33,6 +33,25 @@ def _crs_wkt(crs):
     return crs.toWkt(Qgis.CrsWktVariant.PreferredGdal)
 
 
+SIDECARS = (".ovr", ".aux.xml", ".aux", ".msk", ".xml", ".tfw", ".tifw", ".wld", ".prj", ".jgw", ".pgw", ".rrd",
+            ".qml", ".sld", ".json", ".txt", ".zip")
+
+
+def is_sidecar(path):
+    """Overviews, statistics, world files and styles that sit next to an image: never an input band."""
+    p = str(path).lower()
+    return p.endswith(SIDECARS)
+
+
+def _not_a_file(layer, path):
+    src = (layer.source() or "").lower()
+    if "type=xyz" in src or "url=" in src or layer.providerType() not in ("gdal",):
+        return (f"'{layer.name()}' is a web map layer (XYZ / WMS / {layer.providerType()}), not a raster file. "
+                "Inputs here must be files on disk (a DEM: FABDEM, GEM 15 m, LiDAR ...). To show a web basemap "
+                "on the terrain, pick it under '3D scene: basemap to drape'.")
+    return f"Layer '{layer.name()}' is not a file GDAL can open directly ({path}). Save it to GeoTIFF first."
+
+
 class FloodDepthAlgorithm(QgsProcessingAlgorithm):
     """Common metadata and helpers."""
 
@@ -86,21 +105,32 @@ class FloodDepthAlgorithm(QgsProcessingAlgorithm):
             return None
         path = layer.source().split("|")[0]
         if not os.path.exists(path):
-            raise QgsProcessingException(
-                f"Layer '{layer.name()}' is not a file GDAL can open directly ({path}). "
-                "Save it to GeoTIFF first.")
+            raise QgsProcessingException(_not_a_file(layer, path))
         return path
 
     def raster_paths(self, parameters, name, context):
         """A multiple-layer parameter as a list of file paths."""
-        out = []
+        out, skipped = [], []
         for layer in self.parameterAsLayerList(parameters, name, context) or []:
             path = layer.source().split("|")[0]
+            if is_sidecar(path):
+                skipped.append(os.path.basename(path))
+                continue
             if not os.path.exists(path):
-                raise QgsProcessingException(
-                    f"Layer '{layer.name()}' is not a file on disk ({path}). Save it to GeoTIFF first.")
-            out.append(path)
+                raise QgsProcessingException(_not_a_file(layer, path))
+            if path not in out:
+                out.append(path)
+        if skipped:
+            self._skipped = getattr(self, "_skipped", []) + skipped
         return out
+
+    def report_skipped(self, feedback):
+        """Say which helper files (overviews, .aux.xml ...) picked with the inputs were ignored."""
+        sk = getattr(self, "_skipped", [])
+        if sk:
+            feedback.pushInfo(f"Ignored {len(sk)} helper file(s) picked with the inputs (pyramids / metadata, not "
+                              f"images): {', '.join(sorted(set(sk))[:6])}{' ...' if len(set(sk)) > 6 else ''}")
+            self._skipped = []
 
     def vector_wkts(self, parameters, name, context, feedback=None):
         """(list of WKT, CRS WKT) of a vector parameter; ([], '') if absent."""

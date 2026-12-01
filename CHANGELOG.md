@@ -19,6 +19,14 @@ All notable changes to FloodDepth are recorded here.
   output of a run is **loaded into the map in its own layer group** (on by default).
 
 ### Changed (from the first trial review)
+- **Radar and optical files given together**: the optical bands are used and the Sentinel-1 files ignored, with a
+  note (choose the SAR index to use the radar). Before, the radar won and the run used one SAR threshold.
+- **Helper files picked with the inputs are ignored** (`.ovr` pyramids, `.aux.xml`, world files ...), with a note;
+  they used to stop the run.
+- **A web map layer in the DEM field** (Esri / Google XYZ, WMS) is refused with a pointer to the basemap option.
+- **Basemap drape**: a render that comes back as one flat colour (no tiles) is retried once, then not used (the
+  satellite image is draped); the viewer's *Ground colour* list has **Basemap (draped image)** next to the satellite
+  image (*As exported*), so the two can be switched; areas the basemap does not cover take the image colours.
 - **No more water on bright land, haze and thin cloud**: pixels brighter in SWIR1 than open water ever is
   (B11 > 0.15) are left out of the threshold and of the water (cut-off swept 0.10-0.25 on the 446
   Sen1Floods11 chips; with the shadow rule below the pooled CSI goes from 0.737 to 0.759 and false alarms
