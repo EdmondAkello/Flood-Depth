@@ -6,3 +6,7 @@ docs export-ignore
 .gitignore export-ignore
 benchmarks export-ignore
 CITATION.cff export-ignore
+.flake8 export-ignore
+.bandit export-ignore
+setup.cfg export-ignore
+.pre-commit-config.yaml export-ignore
