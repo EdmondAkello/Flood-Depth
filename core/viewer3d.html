@@ -15,6 +15,9 @@
   #leaders { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
   .lbl { position: absolute; transform: translate(0, -50%); white-space: nowrap; background: rgba(255, 253, 231, .92);
          border: 1px solid #b9b39a; border-radius: 3px; padding: 1px 5px; font-size: 12px; font-weight: 600; }
+  .lbl.poi { font-weight: 600; font-size: 11px; background: rgba(255, 255, 255, .9); border-color: #8a8a8a; padding-left: 4px; }
+  #credit { position: absolute; right: 8px; bottom: 4px; font-size: 10px; color: #333; background: rgba(255,255,255,.75);
+            padding: 1px 5px; border-radius: 3px; pointer-events: none; max-width: 60%; text-align: right; }
   .lbl.small { font-weight: 400; font-size: 11px; background: rgba(255, 255, 255, .8); border-color: #ccc; }
   #compass { position: absolute; right: 14px; top: 14px; width: 74px; height: 74px; pointer-events: none; }
   #pick { position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, .93); border: 1px solid #ccc;
@@ -78,6 +81,7 @@
     <text y="-31" text-anchor="middle" font-size="11" font-weight="700" fill="#222">N</text></g></svg>
   <div id="hint">Drag to rotate · right-drag or Shift-drag to pan · wheel to zoom · click a surface to read it</div>
   <div id="pick"></div>
+  <div id="credit"></div>
   <button id="menu" title="Layers, views and tools">☰ Layers and tools</button>
   <div id="notice"></div>
   <div id="error"></div>
@@ -260,6 +264,7 @@ const meshProgram = program(`#version 300 es
   precision highp float; in vec3 vc; in vec3 vn; in vec2 vr; in vec3 vt; in vec2 vw; in float vz; uniform float alpha;
   uniform int terrain; uniform vec2 zr; uniform float zo; uniform int contours; uniform float cint; uniform float cmaj; uniform vec3 cContour;
   uniform float metresToHorizontal; uniform int road; uniform vec3 roadW; uniform vec3 cAsphalt; uniform vec3 cShoulder; uniform vec3 cVerge; uniform vec3 cBatter; uniform vec3 cLine; uniform int fogOn; uniform float fogNear; uniform float fogFar;
+  uniform sampler2D drapeTex; uniform int useDrape; uniform vec4 drapeBox;
   out vec4 o;
   float hash(vec2 q) { return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453); }
   float vnoise(vec2 q) { vec2 i = floor(q), f = fract(q); f = f * f * (3.0 - 2.0 * f);
@@ -285,6 +290,10 @@ const meshProgram = program(`#version 300 es
     return 1.0 - clamp(d - px * 0.5 + 0.5, 0.0, 1.0); }
   void main() {
     vec3 col = vc;
+    if (useDrape == 1) {        // high-resolution image draped on the terrain (texture), the vertex colour outside it
+      vec2 uv = vec2((vw.x - drapeBox.x) / (drapeBox.z - drapeBox.x), (drapeBox.w - vw.y) / (drapeBox.w - drapeBox.y));
+      if (uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0) col = texture(drapeTex, uv).rgb;
+    }
     if (road == 1) {
       // finished road painted from station (vr.x) and offset (vr.y): asphalt, markings, shoulders, verge, batters
       float half_ = roadW.x * 0.5, sh = roadW.y, lanes = max(roadW.z, 1.0), a = abs(vr.y);
@@ -521,6 +530,13 @@ function render(width, height) {
     gl.uniform1f(gl.getUniformLocation(meshProgram, "lift"), s.info.lift || 0);
     gl.uniform1f(gl.getUniformLocation(meshProgram, "alpha"), s.opacity);
     gl.uniform1i(gl.getUniformLocation(meshProgram, "road"), s.road ? 1 : 0);
+    const drapeOn = drapeTexture && s.info.id === "terrain" && ground.mode === "exported";
+    gl.uniform1i(gl.getUniformLocation(meshProgram, "useDrape"), drapeOn ? 1 : 0);
+    if (drapeOn) {
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, drapeTexture);
+      gl.uniform1i(gl.getUniformLocation(meshProgram, "drapeTex"), 0);
+      gl.uniform4f(gl.getUniformLocation(meshProgram, "drapeBox"), ...S.drape.box);
+    }
     const onGround = isGround(s) && groundZ;
     gl.uniform1i(gl.getUniformLocation(meshProgram, "terrain"), onGround ? ({ terrain: 1, grey: 2 }[ground.mode] || 0) : 0);
     gl.uniform2f(gl.getUniformLocation(meshProgram, "zr"), ...(groundZ || [0, 1]));
@@ -583,8 +599,28 @@ function project(mvp, p, width, height) {
   if (cw <= 0) return null;
   return [(cx / cw * 0.5 + 0.5) * width, (1 - (cy / cw * 0.5 + 0.5)) * height];
 }
+let drapeTexture = null;
+if (S.drape && S.drape.image) {
+  const img = new Image();
+  img.onload = () => {
+    drapeTexture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, drapeTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const an = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    draw();
+  };
+  img.src = S.drape.image;
+}
+if (S.drape && S.drape.credit) document.getElementById("credit").textContent = S.drape.credit;
 const labelBox = document.getElementById("labels"); const labelEls = [];
-for (const l of S.labels) { const e = document.createElement("div"); e.className = "lbl" + (l.kind === "station" ? " small" : ""); e.textContent = l.text; labelBox.appendChild(e); labelEls.push(e); }
+for (const l of S.labels) { const e = document.createElement("div"); e.className = "lbl" + (l.kind === "station" ? " small" : l.kind === "poi" ? " poi" : ""); e.textContent = l.text; if (l.color) e.style.borderLeft = `4px solid ${l.color}`; labelBox.appendChild(e); labelEls.push(e); }
 let showLabels = true;
 // Callouts: labels sit in columns left and right of the labelled points, joined to them by leaders,
 // so they never cover the model where the points are.
@@ -595,7 +631,7 @@ function labelPositions(mvp, width, height, k = 1, screen = false) {
     if (!p || p[0] < 0 || p[1] < 0 || p[0] > width || p[1] > height) return;
     const w = (l.text.length * 6.2 + 10) * k;
     if (l.kind === "station" && narrow() && screen) return;    // small screens: callouts only, no station ticks
-    if (l.kind === "station") {            // small labels at their point, skipped where they would overlap
+    if (l.kind === "station" || l.kind === "poi") {   // small labels at their point, skipped where they would overlap
       const box = [p[0] + 4 * k, p[1] - 9 * k, p[0] + 4 * k + w, p[1] + 9 * k];
       if (taken.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) return;
       taken.push(box); out.push({ i, anchor: p, x: p[0] + 4 * k, y: p[1], w, side: "point" });

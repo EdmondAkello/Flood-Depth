@@ -284,6 +284,50 @@ def main(in_qgis=False):
     check("Export 3D scene adds the layers, terrain and water", len(names - {"Flood edge"}) >= 1 and
           {s_["id"] for s_ in data["surfaces"]} >= {"terrain", "water"}, ", ".join(sorted(names)))
     check("the 3D viewer loads nothing from the network", "<script src" not in page and "https://cdn" not in page)
+    check("refined depth written (2x finer cells)", os.path.exists(os.path.join(tmp, "tiles", "depth_refined.tif")))
+    # a basemap layer (stand-in for Esri World Imagery) and a places layer
+    g0 = gdal.Open(dem)
+    gt0 = g0.GetGeoTransform()
+    bm = os.path.join(tmp, "basemap.tif")
+    bds = gdal.GetDriverByName("GTiff").Create(bm, g0.RasterXSize * 3, g0.RasterYSize * 3, 3, gdal.GDT_Byte)
+    bds.SetGeoTransform((gt0[0], gt0[1] / 3, 0, gt0[3], 0, gt0[5] / 3))
+    bds.SetProjection(g0.GetProjection())
+    for k, v in enumerate((30, 160, 60)):
+        bds.GetRasterBand(k + 1).Fill(v)
+    bds = None
+    from qgis.core import QgsFeature, QgsField, QgsGeometry, QgsPointXY, QgsRasterLayer, QgsVectorLayer
+    try:
+        from qgis.PyQt.QtCore import QMetaType
+        ftype = QMetaType.Type.QString
+    except (ImportError, AttributeError):
+        from qgis.PyQt.QtCore import QVariant
+        ftype = QVariant.String
+    pl = QgsVectorLayer("Point?crs=" + QgsRasterLayer(dem, "d").crs().authid(), "places", "memory")
+    pl.dataProvider().addAttributes([QgsField("name", ftype)])
+    pl.updateFields()
+    ftr = QgsFeature(pl.fields())
+    cx = gt0[0] + gt0[1] * g0.RasterXSize / 2
+    cy = gt0[3] + gt0[5] * g0.RasterYSize / 2
+    ftr.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(cx, cy)))
+    ftr.setAttribute("name", "Health centre")
+    pl.dataProvider().addFeatures([ftr])
+    r13 = processing.run("flooddepth:scene3d", {"RUN_DIR": os.path.join(tmp, "tiles"), "DRAPE": bm,
+                                                "DRAPE_CREDIT": "Test imagery", "POIS": pl, "DETAIL": 100,
+                                                "OUTPUT": os.path.join(tmp, "scene_c.html")})
+    with open(r13["OUTPUT"], encoding="utf-8") as fh:
+        page = fh.read()
+    data = _json.loads(_re.search(r'<script id="scene-data" type="application/json">(.*?)</script>', page, _re.S).group(1))
+    dr = data.get("drape") or {}
+    check("basemap layer rendered and draped as a texture", dr.get("image", "").startswith("data:image/jpeg")
+          and dr.get("credit") == "Test imagery", str(dr.get("pixels")))
+    check("places labelled in the scene", any(lb.get("kind") == "poi" and lb["text"] == "Health centre"
+                                              for lb in data["labels"]))
+    try:
+        processing.run("flooddepth:preparedem", {"INPUT": [bm], "BUFFER": 0, "CELL": 0,
+                                                 "OUTPUT": os.path.join(tmp, "bad_dem.tif")})
+        check("an RGB image given as the DEM is refused", False)
+    except Exception as exc:
+        check("an RGB image given as the DEM is refused", "not a DEM" in str(exc), str(exc)[:90])
 
     print("\n11. Plugin shell: Raster menu, toolbar button, unload")
     _shell_checks(prov)

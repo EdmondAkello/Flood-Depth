@@ -29,6 +29,8 @@ from . import report as RP
 
 TEMPLATE = os.path.join(os.path.dirname(__file__), "viewer3d.html")
 MAX_VERTICES = 600_000
+MAX_TEXTURE = 4096          # drape texture, pixels on the long side (WebGL 2 guarantees 2048; desktops 16384)
+MAX_POIS = 400
 _TYPES = {"<f4": "f4", "<u4": "u4", "u1": "u1"}
 
 
@@ -130,20 +132,119 @@ def _ring_lines(wkts, crs_wkt, grid_wkt, simplify):
     return out
 
 
+def _native_cell_m(path, grid_wkt):
+    g = R.grid_of(path)
+    c = min(g.cell_x, g.cell_y)
+    if R.is_geographic(g.wkt):
+        return c * 111320.0
+    return c * (R.srs_from_wkt(g.wkt).GetLinearUnits() or 1.0)
+
+
+def _stretch(a):
+    """Bands that are not 8-bit (reflectance, 16-bit) stretched 2-98 % to 0-255."""
+    fin = a[np.isfinite(a)]
+    if fin.size == 0:
+        return np.zeros(a.shape, "float32")
+    if fin.max() <= 255 and fin.min() >= 0 and (fin.max() > 2):
+        return np.nan_to_num(a, nan=0.0)
+    lo, hi = np.percentile(fin, [2, 98])
+    return np.clip(255.0 * (np.nan_to_num(a, nan=lo) - lo) / max(hi - lo, 1e-9), 0, 255)
+
+
+def drape_image(drape_path, box_grid, max_px=MAX_TEXTURE):
+    """(H x W x 3 uint8 texture of `drape_path` on `box_grid`'s extent, Grid of the texture).
+
+    The texture cell is the finer of the source's own cell and the extent /
+    `max_px`: a 0.5 m basemap over a 5 km scene gives a 4096 px texture."""
+    b = box_grid.bounds
+    w, h = b[2] - b[0], b[3] - b[1]
+    try:
+        native = _native_cell_m(drape_path, box_grid.wkt)
+    except R.RasterError:
+        native = 0.0
+    cell = max(native, max(w, h) / float(max_px), 1e-6)
+    nx, ny = max(2, int(round(w / cell))), max(2, int(round(h / cell)))
+    tg = R.Grid(nx, ny, (b[0], w / nx, 0.0, b[3], 0.0, -h / ny), box_grid.wkt)
+    bands = []
+    count = R.data_band_count(R.open_dataset(drape_path))
+    for k in ((1, 2, 3) if count >= 3 else (1, 1, 1)):
+        a = R.warp_file(drape_path, k, tg, "bilinear")
+        if a is None:
+            return None, tg
+        bands.append(_stretch(a))
+    return np.clip(np.dstack(bands), 0, 255).astype("uint8"), tg
+
+
+def _jpeg_data_url(rgb, quality=85):
+    from osgeo import gdal
+    h, w, _ = rgb.shape
+    mem = gdal.GetDriverByName("MEM").Create("", w, h, 3, gdal.GDT_Byte)
+    for i in range(3):
+        mem.GetRasterBand(i + 1).WriteArray(rgb[:, :, i])
+    name = f"/vsimem/flooddepth_drape_{os.getpid()}_{id(rgb)}.jpg"
+    with R.quiet():
+        gdal.GetDriverByName("JPEG").CreateCopy(name, mem, options=[f"QUALITY={int(quality)}"])
+    f = gdal.VSIFOpenL(name, "rb")
+    gdal.VSIFSeekL(f, 0, 2)
+    size = gdal.VSIFTellL(f)
+    gdal.VSIFSeekL(f, 0, 0)
+    data = gdal.VSIFReadL(1, size, f)
+    gdal.VSIFCloseL(f)
+    for n in (name, name + ".aux.xml"):
+        if gdal.VSIStatL(n) is not None:
+            gdal.Unlink(n)
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+def _paint(tex, mask, color, keep):
+    """Blend `color` into the texture where the (coarse) `mask` is set."""
+    if mask is None or not mask.any():
+        return
+    th, tw = tex.shape[:2]
+    rr = np.minimum((np.arange(th) * mask.shape[0]) // th, mask.shape[0] - 1)
+    cc = np.minimum((np.arange(tw) * mask.shape[1]) // tw, mask.shape[1] - 1)
+    m = mask[rr[:, None], cc[None, :]]
+    tex[m] = (keep * tex[m] + (1.0 - keep) * np.array(color, float)).astype("uint8")
+
+
+def _points(points, grid_wkt):
+    """[(x, y, label, color)] in the grid CRS from [(wkts, crs_wkt, labels, color)]."""
+    from osgeo import ogr, osr
+    out = []
+    for wkts, crs, labels, color in points or []:
+        ct = None
+        if crs and grid_wkt:
+            a, b = R.srs_from_wkt(crs), R.srs_from_wkt(grid_wkt)
+            if not a.IsSame(b):
+                ct = osr.CoordinateTransformation(a, b)
+        for w, lab in zip(wkts, labels):
+            g = ogr.CreateGeometryFromWkt(w) if w else None
+            if g is None:
+                continue
+            if ct is not None:
+                g.Transform(ct)
+            if g.GetGeometryCount():
+                g = g.GetGeometryRef(0)
+            if g.GetPointCount() < 1:
+                continue
+            out.append((g.GetX(0), g.GetY(0), str(lab if lab is not None else "").strip(), color))
+    return out
+
+
 def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, backdrop=None, style=None,
                 extent_wkts=None, extent_crs=None, lines=None, title="Flood depth - 3D scene",
-                max_vertices=MAX_VERTICES, vertical_exaggeration=None):
+                max_vertices=MAX_VERTICES, vertical_exaggeration=None, drape_path=None, drape_credit=None,
+                points=None):
     """Write the 3D scene HTML. `lines`: [(name, kind, wkts, crs_wkt, '#rrggbb')] drawn on the
-    terrain (connectivity features, area of interest). Returns a dict with what was written."""
+    terrain (connectivity features, area of interest). `drape_path`: a georeferenced RGB image
+    (e.g. a basemap rendered by QGIS) draped as a texture at its own resolution, with
+    `drape_credit` shown in the corner. `points`: [(wkts, crs_wkt, labels, '#rrggbb')] - places
+    (towns, schools, hospitals) shown as labelled pins. Returns a dict with what was written."""
     st = RP.MapStyle.from_dict(style)
     flood = np.asarray(flood, bool)
     if not flood.any():
         raise ValueError("No flood cells: nothing to show in 3D.")
-    rows, cols = flood.shape
-    rr, cc = np.nonzero(flood)
-    pad = max(30, int(0.3 * max(np.ptp(rr), np.ptp(cc))))
-    r0, r1 = max(0, rr.min() - pad), min(rows, rr.max() + pad + 1)
-    c0, c1 = max(0, cc.min() - pad), min(cols, cc.max() + pad + 1)
+    r0, r1, c0, c1 = _window(flood)
     win = (slice(r0, r1), slice(c0, c1))
     step = max(1, int(math.ceil(math.sqrt((r1 - r0) * (c1 - c0) / float(max_vertices)))))
     cell = grid.cell_x * step
@@ -157,6 +258,18 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
     # terrain colours: the image (or hillshade + tint), permanent water and doubtful cells painted on
     sub = R.Grid(z.shape[1], z.shape[0], (x0, cell, 0.0, y0, 0.0, -cell), grid.wkt)
     rgb, drape = None, "hillshade and elevation tint"
+    tex = tex_grid = None
+    if drape_path:
+        try:
+            tex, tex_grid = drape_image(drape_path, sub)
+            if tex is not None:
+                small = R.warp_array(tex.astype("float32")[:, :, 0], tex_grid, sub, "average")
+                rgb = np.dstack([R.warp_array(tex.astype("float32")[:, :, i], tex_grid, sub, "average") / 255.0
+                                 for i in range(3)]) if small is not None else None
+                drape = drape_credit or os.path.basename(str(drape_path))
+                backdrop = None
+        except (R.RasterError, RuntimeError, ValueError):
+            tex = None
     if backdrop is not None:
         try:
             bd = backdrop(sub)
@@ -172,6 +285,8 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
     if other is not None:
         ow = _block_frac(np.asarray(other, bool)[win], step) >= 0.5
         base[ow] = 0.15 * base[ow] + 0.85 * np.array(st.permanent, float)
+        if tex is not None:
+            _paint(tex, ow, st.permanent, 0.4)
     mud = np.zeros(z.shape, bool)
     if evidence is not None:
         ev = np.asarray(evidence)[win]
@@ -180,6 +295,8 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
         # erosion / deposition: the mud and debris a flash flood leaves after the water drained
         mud = (_block_frac(ev == 3, step) >= 0.5) & fl
         base[mud] = 0.2 * base[mud] + 0.8 * np.array(st.mud, float)
+        if tex is not None:
+            _paint(tex, dbt, st.doubtful, 0.45)
     base = np.clip(base, 0, 255).astype("uint8")
 
     t_xyz, t_faces, t_idx = grid_mesh(z, np.isfinite(z), x0, y0, cell)
@@ -271,6 +388,21 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
         add_lines(name, kind, wkts, crs, color, 3.0)
 
     labels = []
+    pois = [q for q in _points(points, grid.wkt)
+            if x0 <= q[0] <= x0 + z.shape[1] * cell and y0 - z.shape[0] * cell <= q[1] <= y0]
+    if pois:
+        pin = max(0.03 * size / ve, 5.0)
+        for x, y, lab, color in pois[:MAX_POIS]:
+            g = on_terrain(np.array([[x, y]], float), 0.0)
+            if not len(g):
+                continue
+            top = g[0] + np.array([0.0, 0.0, pin])
+            out_lines.append({"id": f"poi-{len(out_lines) + 1}", "name": "Places", "kind": "Places",
+                              "points": [[round(float(v), 3) for v in q] for q in rel(np.vstack([g[0], top]))],
+                              "color": color, "width": 2.0, "lift": 0.0, "properties": {"name": lab}})
+            if lab:
+                labels.append({"text": lab, "position": [round(float(v), 3) for v in rel(top)], "lift": 0.0,
+                               "kind": "poi", "color": color})
     if len(m_xyz):
         k = int(np.argmax(m_depth))
         labels.append({"text": f"Mud and debris: {mud.sum() * cell * cell / 1e6:.2f} km²",
@@ -293,6 +425,13 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
             "vertical_exaggeration": ve, "background": "#ffffff",
             "ground_mode": "exported", "contours": False,
             "surfaces": surfaces, "meshes": meshes, "lines": out_lines, "labels": labels, "views": views}
+    if tex is not None:
+        tb = tex_grid.bounds
+        lo_ = rel([tb[0], tb[1], 0.0])
+        hi_ = rel([tb[2], tb[3], 0.0])
+        data["drape"] = {"image": _jpeg_data_url(tex), "box": [float(lo_[0]), float(lo_[1]), float(hi_[0]), float(hi_[1])],
+                         "credit": drape_credit or "", "pixels": [int(tex.shape[1]), int(tex.shape[0])],
+                         "cell_m": round(float(tex_grid.cell_x), 2)}
     with open(TEMPLATE, encoding="utf-8") as f:
         template = f.read()
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -301,11 +440,33 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
         f.write(text)
     return {"path": str(path), "step": step, "cell_m": cell, "terrain_triangles": int(len(t_faces)),
             "water_triangles": int(len(w_faces)), "mud_triangles": int(len(m_faces)), "drape": drape, "vertical_exaggeration": ve,
-            "lines": len(out_lines), "size_mb": round(os.path.getsize(path) / 1e6, 2)}
+            "lines": len(out_lines), "places": len(pois[:MAX_POIS]),
+            "drape_texture": data.get("drape", {}).get("pixels"), "drape_cell_m": data.get("drape", {}).get("cell_m"),
+            "size_mb": round(os.path.getsize(path) / 1e6, 2)}
+
+
+def _window(flood):
+    rows, cols = flood.shape
+    rr, cc = np.nonzero(flood)
+    pad = max(30, int(0.3 * max(np.ptp(rr), np.ptp(cc))))
+    return (max(0, rr.min() - pad), min(rows, rr.max() + pad + 1), max(0, cc.min() - pad), min(cols, cc.max() + pad + 1))
+
+
+def scene_bounds(out_dir):
+    """(CRS WKT, (xmin, ymin, xmax, ymax)) the scene of a finished run covers: the flood plus its margin."""
+    with open(os.path.join(out_dir, "run.json"), encoding="utf-8") as f:
+        outs = json.load(f).get("outputs", {})
+    depth, grid, _ = R.read_band(outs["depth"], 1)
+    flood = np.isfinite(depth)
+    if not flood.any():
+        return grid.wkt, grid.bounds
+    r0, r1, c0, c1 = _window(flood)
+    gt = grid.gt
+    return grid.wkt, (gt[0] + c0 * gt[1], gt[3] + r1 * gt[5], gt[0] + c1 * gt[1], gt[3] + r0 * gt[5])
 
 
 def scene_from_folder(out_dir, path=None, max_vertices=MAX_VERTICES, style=None, extra_lines=None,
-                      vertical_exaggeration=None):
+                      vertical_exaggeration=None, drape_path=None, drape_credit=None, points=None):
     """Rebuild the arrays of a finished Quick flood depth run (run.json and its rasters) and write
     the scene. The DEM is read again from the path recorded in run.json."""
     from . import dem as DM
@@ -350,4 +511,5 @@ def scene_from_folder(out_dir, path=None, max_vertices=MAX_VERTICES, style=None,
     return write_scene(path or os.path.join(out_dir, "scene3d.html"), grid, dem, flood, wse, depth, evidence=evid,
                        other=other, backdrop=bd, style=style or o.get("map_style"), extent_wkts=ext,
                        extent_crs=grid.wkt, lines=extra_lines, title=f"Flood depth - {os.path.basename(out_dir)}",
-                       max_vertices=max_vertices, vertical_exaggeration=vertical_exaggeration)
+                       max_vertices=max_vertices, vertical_exaggeration=vertical_exaggeration,
+                       drape_path=drape_path, drape_credit=drape_credit, points=points)

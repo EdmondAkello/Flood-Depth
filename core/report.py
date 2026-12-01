@@ -97,6 +97,8 @@ class MapStyle(object):
 
 
 MAP_PX = 1000
+FINE_PX = 1600      # small frames are supersampled to about this size (print quality, smooth edges)
+MAX_UP = 6
 INSET_PX = 210
 
 
@@ -380,7 +382,27 @@ def maps(depth, flood, dem, grid, valid=None, other=None, prob=None, backdrop=No
     vd = _block(valid[sl], step, "frac") >= 0.5 if valid is not None else np.ones(fl.shape, bool)
     od = _block(other[sl], step, "frac") >= 0.5 if other is not None else None
     dh, dw = fl.shape
-    sub = _sub_grid(grid, r0, c0, dh, dw, step)
+    up = max(1, min(MAX_UP, int(FINE_PX // max(dh, dw))))
+    coarse = _sub_grid(grid, r0, c0, dh, dw, step)
+    sub = _sub_grid(grid, r0, c0, dh * up, dw * up, step / float(up)) if up > 1 else coarse
+    ev_c = None
+    if up > 1:
+        # supersample: the image backdrop at its own detail, depth and the flood edge interpolated
+        # bilinearly (smooth edges and colours), classes repeated
+        def rep(a):
+            return None if a is None else np.repeat(np.repeat(a, up, 0), up, 1)
+
+        def bil(a):
+            return R.warp_array(np.asarray(a, "float32"), coarse, sub, "bilinear")
+        from .refine import halo
+        fl = bil(fl)
+        fany = np.nan_to_num(fl) >= 0.5
+        fmaj = fany
+        dd = np.where(fany, bil(halo(dd, np.isfinite(dd), 2)), np.nan)
+        dem_d = bil(dem_d) if dem_d is not None else None
+        vd = rep(vd)
+        od = rep(od)
+        ev_c = up
     rgb, blabel = None, "relief (DEM hillshade, elevation tint)"
     if backdrop is not None:
         try:
@@ -389,7 +411,8 @@ def maps(depth, flood, dem, grid, valid=None, other=None, prob=None, backdrop=No
                 rgb, blabel = bd
         except Exception:  # a backdrop must never fail the report
             rgb = None
-    base = _base_image(dem_d, grid.cell_x * step, rgb)
+    step_px = step / float(up)
+    base = _base_image(dem_d, grid.cell_x * step_px, rgb)
     nod = ~vd & ~fany
     hatch = _hatch(nod.shape) & nod
     common = [(nod, st.nodata, 0.35), (hatch, (150, 150, 150), 0.8)]
@@ -398,10 +421,14 @@ def maps(depth, flood, dem, grid, valid=None, other=None, prob=None, backdrop=No
     dcol = ramp(np.nan_to_num(dd), st.depth_stops())
     dbt = None
     if doubtful is not None and np.any(doubtful):
-        dbt = (_block(doubtful[sl], step, "frac") >= 0.5) & fany
+        dbt = _block(doubtful[sl], step, "frac") >= 0.5
+        if ev_c:
+            dbt = np.repeat(np.repeat(dbt, up, 0), up, 1)
+        dbt = dbt & fany
     img = _compose(base, common + [(fany & np.isfinite(dd), dcol, 0.9), (dbt, st.doubtful, 0.85),
                                    (_outline(fmaj) if step > 1 else _outline(fany), st.edge, 0.9)])
-    mpp = grid.cell_x * step
+    mpp = grid.cell_x * step_px
+    dh, dw = img.shape[:2]
     inset = None
     if zoomed:
         istep = max(1, int(math.ceil(max(rows, cols) / float(INSET_PX))))
@@ -427,6 +454,9 @@ def maps(depth, flood, dem, grid, valid=None, other=None, prob=None, backdrop=No
            "depth": _svg_map(_png_b64(img), dw, dh, mpp, inset, "Flood depth map")}
     if prob is not None:
         pd = _block(prob[sl], step, "max")
+        if ev_c:
+            pd = np.where(fany, R.warp_array(np.asarray(halo(pd, np.isfinite(pd), 2), "float32"), coarse, sub,
+                                             "bilinear"), np.nan)
         pm = np.isfinite(pd) & (pd >= 0.05)
         pcol = ramp(np.nan_to_num(pd), PROB_RAMP)
         edge = _outline(fmaj) if step > 1 else _outline(fany)
@@ -436,7 +466,10 @@ def maps(depth, flood, dem, grid, valid=None, other=None, prob=None, backdrop=No
         ev = np.asarray(evidence)[sl]
         layers, shown = [], []
         for code, col in st.evidence_colors().items():
-            m = (_block(ev == code, step, "frac") >= 0.5) & fany
+            m = _block(ev == code, step, "frac") >= 0.5
+            if ev_c:
+                m = np.repeat(np.repeat(m, up, 0), up, 1)
+            m = m & fany
             if m.any():
                 layers.append((m, col, 0.9))
                 shown.append(code)

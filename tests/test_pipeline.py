@@ -48,6 +48,41 @@ def main():
         js = json.load(f)
     check("run.json is valid JSON with the threshold", "threshold" in js["classification"])
     check("evidence: observed water", any(r["code"] == 1 for r in info["evidence"]))
+    rf = info["outputs"].get("depth_refined")
+    check("refined depth written on a 2x finer grid", rf and info["refined"]["factor"] == 2)
+    if rf:
+        fa, fg, _ = R.read_band(rf)
+        ca, cg, _ = R.read_band(info["outputs"]["depth"])
+        check("refined depth: same flooded area and mean depth (within 10 %)",
+              abs(np.isfinite(fa).sum() * fg.cell_area() / (np.isfinite(ca).sum() * cg.cell_area()) - 1) < 0.1
+              and abs(np.nanmean(fa) - np.nanmean(ca)) < 0.1 * max(np.nanmean(ca), 0.1),
+              f"{np.nanmean(fa):.3f} vs {np.nanmean(ca):.3f} m")
+
+    print("\n1c. Haze / bright soil just below NDWI 0 is not water (SWIR1 guard)")
+    import shutil
+    from osgeo import gdal
+    from ..core import imagery as IMG
+    hz = os.path.join(d, "haze")
+    shutil.copytree(os.path.dirname(post[0]), hz)
+    hp = [os.path.join(hz, os.path.basename(p)) for p in post]
+    for p in hp:
+        ds = gdal.Open(p, gdal.GA_Update)
+        a = ds.GetRasterBand(1).ReadAsArray()
+        val = {"B02": 0.22, "B03": 0.40, "B04": 0.38, "B08": 0.42, "B11": 0.45, "B12": 0.40}
+        key = next(k for k in val if f"_{k}_" in os.path.basename(p))
+        a[:12, :40] = int(round(val[key] * 255))         # a bright hazy patch on dry ground (north edge)
+        ds.GetRasterBand(1).WriteArray(a)
+        ds = None
+    IMG.USE_SWIR_GUARD = False
+    try:
+        r0 = IMG.classify_image(hp, threshold=-0.1, min_water_cells=0)
+    finally:
+        IMG.USE_SWIR_GUARD = True
+    r1 = IMG.classify_image(hp, threshold=-0.1, min_water_cells=0)
+    check("without the guard the hazy patch is water", bool(r0["water"][:12, :40].mean() > 0.9))
+    check("with the guard it is not, the flood still is", r1["water"][:12, :40].sum() == 0
+          and r1["water"].sum() > 0.8 * (r0["water"].sum() - r0["water"][:12, :40].sum()),
+          f"{100 * r1['info'].get('swir_bright_share', 0):.0f} % bright")
 
     print("\n1a. Area of interest: only the image around it is read")
     aoi = (f"POLYGON(({S.X0 + 1500} {S.Y1 - 6000}, {S.X0 + 7500} {S.Y1 - 6000}, {S.X0 + 7500} {S.Y1 - 3000}, "
@@ -110,7 +145,7 @@ def main():
 
     print("\n6. Flood polygons are valid geometries (8-connected corners)")
     from osgeo import ogr
-    from ..core import raster as R, vector as V
+    from ..core import vector as V
     m = np.zeros((20, 20), bool)
     m[2:8, 2:8] = True
     m[8:14, 8:14] = True          # touches the first block at one corner only

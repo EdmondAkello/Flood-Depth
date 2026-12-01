@@ -105,7 +105,8 @@ def decide_offset(scene, notes):
         stats.append((float(np.percentile(v, 1)), float(np.percentile(v, 99))))
     if stats and all(lo >= 1000.0 and hi <= 12000.0 for lo, hi in stats):
         for role in scene.sources:
-            scene.offset[role] = -1000.0
+            if role not in S.MASK_ROLES:
+                scene.offset[role] = -1000.0
         notes.append("Sentinel-2 L2A digital numbers carry the +1000 BOA offset (baseline 04.00+; every band's "
                      "values lie in the offset DN range); it is removed before computing indices.")
     else:
@@ -241,6 +242,71 @@ def bright_cloud(scene, grid, threshold, notes):
         return np.isfinite(blue) & (blue * scale > threshold)
 
 
+SWIR_WATER_MAX = 0.15   # SWIR1 reflectance above which a pixel is not open water (calibrated, see below)
+USE_SWIR_GUARD = True
+SHADOW_REACH_M = 1500.0   # cloud shadows fall within this distance of their cloud (cloud tops up to ~2 km, sun > 45 deg)
+USE_SHADOW_RULE = True
+SHADOW_MAX_ETA = 0.65     # the rule applies when the threshold is uncertain (eta below this)
+
+
+def near_cloud(cloud, grid, reach_m=SHADOW_REACH_M):
+    """Cells within `reach_m` of cloud, outside it: where its shadow can fall."""
+    if cloud is None or not cloud.any() or not USE_SHADOW_RULE:
+        return None
+    from . import surface as SF
+    cell = grid.cell_x * (R.metres_per_degree(0.0) if R.is_geographic(grid.wkt) else 1.0)
+    n = max(1.0, reach_m / max(cell, 1e-9))
+    return (SF.proximity_cells(cloud) <= n) & ~cloud
+
+
+def bright_not_water(scene, grid, notes):
+    """Cells too bright in SWIR1 to be water (bool array), or None.
+
+    Open water absorbs SWIR1 (B11): clear water reflects < 0.05 and even
+    sediment-laden flood water stays below about 0.12. Thin cloud, cloud
+    edges, haze, bright soil and roofs reflect 0.2-0.5 yet can sit just
+    below an NDWI threshold of 0 - an edge-based Otsu then follows them and
+    maps them as water (Mai Mahiu, 12 May 2024: NDWI threshold -0.20 on cloud
+    edges). These cells are left out of the threshold and of the water.
+    """
+    if not USE_SWIR_GUARD or scene.kind != "bands" or "swir1" not in scene.sources:
+        return None
+    sw = read_role(scene, "swir1", grid, notes)
+    fin = sw[np.isfinite(sw)]
+    if fin.size == 0:
+        return None
+    scale = S.reflectance_scale(scene.dtype.get("swir1"), scene_p99(scene, float(np.percentile(fin, 99))))
+    with np.errstate(invalid="ignore"):
+        return np.isfinite(sw) & (sw * scale > SWIR_WATER_MAX)
+
+
+def cloud_from_masks(scene, grid, notes):
+    """Cloud and cloud shadow from a Sentinel-2 Scene Classification (SCL:
+    3 shadow, 8-9 cloud, 10 cirrus), an s2cloudless cloud mask (CLM: 1) or
+    cloud probability (CLP > 50 %) given with the bands. None if none given."""
+    out = None
+    for role in S.MASK_ROLES:
+        if role not in scene.sources:
+            continue
+        p, b = scene.sources[role]
+        a, g, _ = R.read_band(p, b, bounds=grid.bounds, bounds_wkt=grid.wkt)
+        a = R.warp_array(a, g, grid, "near")
+        with np.errstate(invalid="ignore"):
+            if role == "scl":
+                m = np.isin(np.nan_to_num(a, nan=0).astype("int16"), (3, 8, 9, 10))
+                what = "Scene Classification (cloud, cirrus and cloud shadow)"
+            elif role == "clm":
+                m = np.nan_to_num(a, nan=0) == 1
+                what = "cloud mask (CLM)"
+            else:
+                top = 255.0 if np.nanmax(a) > 100 else (100.0 if np.nanmax(a) > 1 else 1.0)
+                m = np.nan_to_num(a, nan=0) > 0.5 * top
+                what = "cloud probability (CLP > 50 %)"
+        notes.append(f"Cloud masked with the {what} in {os.path.basename(p)}: {100 * float(m.mean()):.1f} %.")
+        out = m if out is None else (out | m)
+    return out
+
+
 def ndvi(scene, grid, notes):
     if not scene.has("red", "nir"):
         raise ValueError("Flood-trace mode needs red and NIR bands (e.g. B04 and B08) in both images; "
@@ -301,6 +367,9 @@ def classify_image(paths, overrides=None, index="auto", threshold=None, method="
     cloud = None
     if scene.kind != "sar":
         cloud = bright_cloud(scene, grid, cloud_threshold, notes)
+        given = cloud_from_masks(scene, grid, notes)
+        if given is not None:
+            cloud = given if cloud is None else (cloud | given)
         if pre is not None and mode == "trace":
             pc = bright_cloud(pre, grid, cloud_threshold, notes)
             if pc is not None:
@@ -317,6 +386,13 @@ def classify_image(paths, overrides=None, index="auto", threshold=None, method="
     info["valid_share"] = float(valid.mean())
     if valid.sum() < 100:
         raise ValueError("Fewer than 100 valid pixels in the image (all NoData or cloud?).")
+    guard = bright_not_water(scene, grid, notes) if mode == "water" else None
+    idx_t = idx
+    if guard is not None:
+        guard &= valid
+        info["swir_bright_share"] = float(guard.sum() / max(1, valid.sum()))
+        if guard.any():
+            idx_t = np.where(guard, np.nan, idx)
 
     step(0.35, "Choosing the threshold")
     if threshold is not None:
@@ -324,14 +400,15 @@ def classify_image(paths, overrides=None, index="auto", threshold=None, method="
     else:
         try:
             if method == "global":
-                th, eta = C.otsu(idx[valid])
+                vt = np.isfinite(idx_t)
+                th, eta = C.otsu(idx_t[vt])
                 t = {"threshold": th, "eta": eta, "method": "global Otsu", "tiles_used": 0,
-                     "band": C.otsu_band(idx[valid])}
+                     "band": C.otsu_band(idx_t[vt])}
             elif method == "edge" and iname != "dndvi":
                 key = {"sar": "sar_vv" if "vv" in scene.sources else "sar_vh", "consensus": "ndwi"}.get(iname, iname)
-                t = C.edge_threshold(idx, water_above, C.PHYSICAL_THRESHOLD[key])
+                t = C.edge_threshold(idx_t, water_above, C.PHYSICAL_THRESHOLD[key])
             else:
-                t = C.tile_threshold(idx, water_above)
+                t = C.tile_threshold(idx_t, water_above)
         except C.ThresholdError as exc:
             raise ValueError(f"Automatic threshold failed: {exc}. Set a manual threshold "
                              "(e.g. 0 for NDWI/MNDWI) or use supervised mode.")
@@ -360,8 +437,10 @@ def classify_image(paths, overrides=None, index="auto", threshold=None, method="
         md = C.normalized_difference(read_role(scene, "green", grid, notes), read_role(scene, "swir1", grid, notes))
         if cloud is not None:
             md = np.where(cloud, np.nan, md)
+        md_t = np.where(guard, np.nan, md) if guard is not None else md
         if threshold is None:
-            tm = C.edge_threshold(md, True, 0.0)["threshold"] if method == "edge" else C.tile_threshold(md, True)["threshold"]
+            tm = (C.edge_threshold(md_t, True, 0.0)["threshold"] if method == "edge"
+                  else C.tile_threshold(md_t, True)["threshold"])
         else:
             tm = float(threshold)
         tm = max(tm, CONFIDENT_MNDWI)
@@ -371,6 +450,34 @@ def classify_image(paths, overrides=None, index="auto", threshold=None, method="
         water = (water & valid) | confident
         info["mndwi_threshold"] = float(tm)
         info["mndwi_added_share"] = float((confident & ~water_ndwi_only(idx, t["threshold"])).sum() / max(1, valid.sum()))
+    shadow = None
+    eta = t.get("eta")
+    near = near_cloud(cloud, grid) if (mode == "water" and water_above and iname in ("ndwi", "mndwi", "consensus")
+                                       and threshold is None and (eta is None or eta < SHADOW_MAX_ETA)) else None
+    if near is not None:
+        # cloud shadow is dark in every band, like water, and an adaptive threshold below the physical
+        # one (0) takes it in. Near cloud only index values above 0 count as water (shadowed land keeps
+        # NIR above green: NDWI < 0; shadowed water stays above 0)
+        t0 = C.PHYSICAL_THRESHOLD["ndwi" if iname == "consensus" else iname]
+        with np.errstate(invalid="ignore"):
+            shadow = near & water & ~(idx > max(t0, t["threshold"]))
+        if confident is not None:
+            shadow &= ~confident
+        if shadow.any():
+            water = water & ~shadow
+            info["shadow_removed_share"] = float(shadow.sum() / max(1, valid.sum()))
+            notes.append(f"Cloud shadow: within {SHADOW_REACH_M / 1000:g} km of cloud only "
+                         f"{iname.upper() if iname != 'consensus' else 'NDWI'} > {t0:g} counts as water; "
+                         f"{100 * info['shadow_removed_share']:.2f} % of the image was dropped there. A Scene "
+                         "Classification (SCL) or cloud mask file with the bands masks shadow directly.")
+    if guard is not None:
+        if guard.any():
+            notes.append(f"{100 * info['swir_bright_share']:.0f} % of the image is brighter in SWIR1 than open "
+                         f"water ever is (B11 reflectance > {SWIR_WATER_MAX:g}: dry soil, bare ground, roofs, haze "
+                         "or thin cloud). It was left out of the threshold and cannot be mapped as water.")
+        water = water & ~guard
+        if confident is not None:
+            confident = confident & ~guard
     raw_share = float(water.sum() / max(1, valid.sum()))
     if mode == "water" and threshold is None and raw_share < 0.0005:
         raise ValueError(
@@ -435,6 +542,10 @@ def classify_image(paths, overrides=None, index="auto", threshold=None, method="
         w2, _ = C.classify(idx, hi_t, water_above)
         if confident is not None:
             w1, w2 = (w1 & valid) | confident, (w2 & valid) | confident
+        if guard is not None:
+            w1, w2 = w1 & ~guard, w2 & ~guard
+        if shadow is not None:
+            w1, w2 = w1 & ~shadow, w2 & ~shadow
         incl, _ = C.clean_mask(w1, valid, min_water_cells, max_hole_cells)
         excl, _ = C.clean_mask(w2, valid, min_water_cells, max_hole_cells)
         info["threshold_band"] = [float(band[0]), float(band[1])]

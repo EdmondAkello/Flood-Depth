@@ -44,6 +44,22 @@ def test_names():
     sc = ident(ps, [info(p, dtype="UInt16") for p in ps])
     check("Landsat 7: B2 green, B4 NIR", "SR_B2" in sc.sources["green"][0] and "SR_B4" in sc.sources["nir"][0])
 
+    from ..core.raster import Grid
+    b10 = "RAW 10m/2024-05-05-00_00_2024-05-05-23_59_Sentinel-2_L2A_{}_(Raw).tiff"
+    b28 = "RAW wide/2024-05-05-00_00_2024-05-05-23_59_Sentinel-2_L2A_{}_(Raw).tiff"
+    ps = [b28.format("B03"), b10.format("B03"), b10.format("B08"), b10.format("B11")]
+    infos = [info(p, 2, alpha=2) for p in ps]
+    for i_, p in zip(infos, ps):
+        c = 0.00026 if "wide" in p else 0.00009
+        i_["grid"] = Grid(100, 100, (0, c, 0, 0, 0, -c), "")
+    sc = ident(ps, infos)
+    check("a band given twice: the finer copy is used", sc.sources["green"][0].startswith("RAW 10m"))
+    check("one note for the duplicates", sum("given twice" in n for n in sc.notes) == 1)
+    ps = [b10.format(x) for x in ("B03", "B08", "B11")] + ["2024-05-05-00_00_2024-05-05-23_59_Sentinel-2_L2A_SCL.tiff"]
+    sc = ident(ps, [info(p, 2, alpha=2) for p in ps])
+    check("Scene Classification (SCL) recognised as a cloud mask, not a band", sc.sources.get("scl", ("",))[0].endswith(
+        "SCL.tiff") and "SCL" not in "".join(v[0] for k, v in sc.sources.items() if k != "scl"))
+
 
 def test_composites():
     print("\n2. Rendered products")

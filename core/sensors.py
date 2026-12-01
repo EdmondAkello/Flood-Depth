@@ -60,6 +60,22 @@ def sensor_family(name):
     return None
 
 
+MASK_ROLES = ("scl", "clm", "clp")
+_MASK_WORDS = (("scl", re.compile(r"(?:^|[_\-\s.(])(SCL|scene[_ ]?classification)", re.I)),
+               ("clm", re.compile(r"(?:^|[_\-\s.(])(CLM|cloud[_ ]?mask)", re.I)),
+               ("clp", re.compile(r"(?:^|[_\-\s.(])(CLP|cloud[_ ]?probabilit)", re.I)))
+
+
+def mask_role(name):
+    """'scl' (Sentinel-2 Scene Classification), 'clm' (cloud mask) or 'clp'
+    (cloud probability) when the file name says so, else None."""
+    base = os.path.basename(name)
+    for role, pat in _MASK_WORDS:
+        if pat.search(base):
+            return role
+    return None
+
+
 def band_token(name):
     """'B03', 'B8A', 'B3' ... found in a file name, else None."""
     m = list(_BAND_TOKEN.finditer(os.path.basename(name)))
@@ -156,6 +172,24 @@ class Scene(object):
         return "; ".join(parts) if parts else "no bands identified"
 
 
+def _cell(info):
+    g = info.get("grid") if isinstance(info, dict) else None
+    try:
+        return float(min(abs(g.cell_x), abs(g.cell_y)))
+    except (AttributeError, TypeError):
+        return float("inf")
+
+
+def _rank(info):
+    """Sort key for two copies of one band: finer cells first, then the larger cover."""
+    g = info.get("grid")
+    try:
+        cover = g.cols * g.rows * g.cell_x * g.cell_y
+    except AttributeError:
+        cover = 0.0
+    return (round(_cell(info), 12), -cover)
+
+
 def identify(paths, band_info_fn, overrides=None):
     """Build a Scene from one or more rasters.
 
@@ -182,6 +216,7 @@ def identify(paths, band_info_fn, overrides=None):
         sc.notes.append("Band numbers set by the user: " + ", ".join(f"{k}={v}" for k, v in overrides.items()))
 
     # 1. one file per band, named
+    twice = {}
     single = [i for i in infos if (i["count"] - (1 if i["alpha"] else 0)) == 1]
     if single:
         fam = sc.family
@@ -189,6 +224,10 @@ def identify(paths, band_info_fn, overrides=None):
                                for i in single):
             fam = "s2"
         for i in single:
+            mrole = mask_role(i["path"])
+            if mrole:
+                sc.sources.setdefault(mrole, (i["path"], 1))
+                continue
             tok = band_token(i["path"])
             role = _role_from_token(tok, fam) if fam in ("s2", "landsat89", "landsat457", None) else None
             if role is None and fam == "s1":
@@ -200,8 +239,19 @@ def identify(paths, band_info_fn, overrides=None):
                 role = "nir" if "nir" not in sc.sources else None
             if role and role not in sc.sources:
                 sc.sources[role] = (i["path"], 1)
+            elif role and sc.sources[role][0] != i["path"]:
+                # the same band twice (two downloads of one date): keep the finer, then the larger one
+                old = next(j for j in single if j["path"] == sc.sources[role][0])
+                keep = i if _rank(i) < _rank(old) else old
+                sc.sources[role] = (keep["path"], 1)
+                twice.setdefault(role, set()).update((i["path"], old["path"]))
         if fam:
             sc.family = fam
+        if twice:
+            folders = sorted({os.path.basename(os.path.dirname(sc.sources[r][0])) or "." for r in twice})
+            sc.notes.append(f"{len(twice)} band(s) given twice ({', '.join(sorted(twice))}): the copies in "
+                            f"{', '.join(folders)} were used (finer cells, then the larger cover); the others were "
+                            "ignored. Give each band once.")
 
     # 2. multiband stacks with metadata, composites, or named S2 stacks
     for i in infos:

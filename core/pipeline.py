@@ -88,6 +88,7 @@ class QuickOptions:
     map_style: dict = field(default_factory=dict)     # report map colours (report.MapStyle keys)
     scene3d: bool = True                # interactive 3D scene (scene3d.html)
     scene_max_vertices: int = 600_000
+    refine: int = 2                     # refined depth on a grid this many times finer (1 = off)
 
 
 def _progress(cb, lo, hi):
@@ -359,6 +360,21 @@ def run_quick(opt, progress=None, log=print):
     R.write_raster(epath, evid, grid, 255, "Byte", dict(tags, VALUES="; ".join(f"{k} {v}" for k, v in U.EVIDENCE.items())),
                    color_table=evidence_palette(opt.map_style))
     outs = {"wse": wpath, "depth": dpath, "extent": gpkg, "water_mask": info.get("water_mask"), "evidence": epath}
+    if int(opt.refine or 1) > 1 and surf_label.startswith("Water-surface"):
+        from . import refine as RF
+        try:
+            dfine, fg, used_f = RF.refine_depth(surf, dem_src, grid, flood, int(opt.refine))
+        except (R.RasterError, MemoryError) as exc:
+            dfine = None
+            W.append(f"Refined depth not written: {exc}")
+        if dfine is not None:
+            rp = os.path.join(opt.out_dir, "depth_refined.tif")
+            R.write_raster(rp, dfine, fg, -9999.0, "Float32",
+                           dict(tags, CONTENT=f"flood depth (m), refined {used_f}x: bilinear water surface minus "
+                                              "the DEM on the finer grid"))
+            outs["depth_refined"] = rp
+            info["refined"] = {"factor": used_f, "cell_m": round(fg.cell_x, 2)}
+            say(f"Refined depth: {used_f}x finer ({fg.cell_x:.1f} m cells), smooth flood edge.")
     if unc is not None:
         for key, name, lab in (("prob", "flood_probability.tif", "share of ensemble members flooded"),
                                ("p10", "depth_p10.tif", "depth 10th percentile (m)"),

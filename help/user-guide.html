@@ -210,7 +210,13 @@ B11 (GeoTIFF)</td><td>NDWI + confident MNDWI</td></tr>
 filter</td></tr>
 </tbody></table>
 <p>True-colour pictures and rendered SAR images hold display colours, not reflectance; they are refused with the reason.
-Clouds are masked using the blue band (B02), so give it.</p>
+Clouds are masked using the blue band (B02), so give it. For exact cloud and <b>cloud shadow</b> masking, also download
+the <b>Scene Classification (SCL)</b> layer of the same date (or the cloud mask CLM / cloud probability CLP) and select
+it with the bands: classes 3 (shadow), 8–9 (cloud) and 10 (cirrus) are masked. Give each band once; when a band is given
+twice (two downloads of one date) the finer copy is used and the log says so.</p>
+<p class="note"><b>The DEM field takes elevations only.</b> An 8-bit image with three bands, or a file named like a
+satellite product (Sentinel, B03, NDWI ...), is refused there: an image read as terrain gives depths of tens of
+metres.</p>
 <h3>The pre-event image and permanent water</h3>
 <p>Water that was there before the flood (lakes, rivers, dams) is not flood. Give a pre-event image of the same area,
 an ESA WorldCover tile (class 80), a JRC occurrence raster (≥ 50 %) or lake polygons. On a lake shore this is
@@ -312,11 +318,15 @@ separability (eta), cloud share and cleanup.</td></tr>
 <thead><tr><th>File</th><th>Content</th><th>Loaded</th></tr></thead>
 <tbody>
 <tr><td class="k"><code>depth.tif</code></td><td>Flood depth (m), float32, NoData −9999 outside the flood</td><td>yes, styled</td></tr>
+<tr><td class="k"><code>depth_refined.tif</code></td><td>The same depth on a grid 2× finer (option <i>Refined depth</i>,
+up to 4×): the water surface interpolated bilinearly, minus the DEM read on the finer grid; the flood edge follows the
+0.5 contour of the interpolated mask, so it is smooth instead of stepped. Use it for maps and exposure overlays; use
+<code>depth.tif</code> for statistics (the report's figures come from it).</td><td>yes, styled</td></tr>
 <tr><td class="k"><code>flood_extent.gpkg</code></td><td>Layer <code>flood_extent</code>: flood polygons (valid
 geometries, area in m²); layer <code>waterline</code>: the edge cells used for the water surface</td><td>yes</td></tr>
 <tr><td class="k"><code>evidence.tif</code></td><td>What each flood cell is based on, with a colour table (appendix B)</td><td>yes</td></tr>
 <tr><td class="k"><code>wse.tif</code></td><td>Water-surface elevation (m, the DEM's datum); with HAND, the water
-height above drainage</td><td>with <i>Load every output</i></td></tr>
+height above drainage</td><td>yes (<i>Load every output</i>, on by default)</td></tr>
 <tr><td class="k"><code>depth_p10 / p50 / p90.tif</code></td><td>Ensemble depth percentiles (a dry member counts as 0 m)</td><td>as above</td></tr>
 <tr><td class="k"><code>flood_probability.tif</code></td><td>Share of ensemble members flooded (0–1)</td><td>as above</td></tr>
 <tr><td class="k"><code>water_mask.tif</code></td><td>The classification on the image grid: 1 flood, 2 permanent, 0 dry</td><td>as above</td></tr>
@@ -346,15 +356,29 @@ and north arrow.</li>
 <p>The terrain is block-averaged so the file stays light (600 000 vertices per surface by default; Nyando at 60 m
 cells: 4.2 MB; Mai Mahiu at 31 m: 1.1 MB). Switch the scene off in the dialog, or rebuild it with other layers and
 detail with <i>Export 3D scene</i> (section 16).</p>
+<h3>A sharper basemap and labelled places</h3>
+<p><b>3D scene: basemap to drape</b> takes any map layer: a high-resolution satellite basemap added through
+<i>Browser › XYZ Tiles</i> (Esri World Imagery, Google Satellite), a drone orthophoto or a WMS. It is rendered over the
+scene at up to 4096 pixels and draped on the terrain as a texture at its own resolution - a 1 m basemap shows roofs,
+fields and roads that the 30 m terrain mesh cannot - with its attribution in the bottom-right corner (taken from the
+layer, or typed in <i>basemap attribution</i>). Without a basemap the post-event satellite image is draped.</p>
+<p class="note"><b>Check the provider's terms before sharing a scene with a commercial basemap.</b> The HTML embeds a
+rendered copy of the imagery. Esri's basemap terms, for example, allow screen captures and printed maps with attribution
+to Esri and its data providers but not redistributing basemap tiles; Google's are stricter. Sentinel-2 imagery is free
+to share with "Contains modified Copernicus Sentinel data".</p>
+<p><b>3D scene: places to label</b> takes a point layer - towns, schools, hospitals, gauges, bridges - and shows each
+point inside the scene as a pin with its name (the chosen field, or the first text field).</p>
 
 <h1 class="part"><span class="num">Part C</span>Working with the layers</h1>
 <p class="part-intro">The report is one product; the rasters and polygons are the others. They are standard GeoTIFF and
 GeoPackage files that every GIS, CAD and modelling tool reads.</p>
 
 <h2 id="layers"><span class="no">9</span>The layers in QGIS</h2>
-<p>After a run, <i>Flood depth (m)</i>, <i>Flood evidence</i> and <i>Flood extent</i> are in the Layers panel, styled
-with the run's colours. Tick <i>Load every output</i> to also load the water surface, P10 / P50 / P90, probability and
-the water mask. Restyle them like any layer (<i>Layer Properties › Symbology</i>); the Identify tool reads depths cell
+<p>After a run every output is in the Layers panel, in a group named after the output folder: the refined and the
+analysis depth, evidence and extent styled with the run's colours, then the water surface, P10 / P50 / P90, probability
+and the water mask (untick <i>Load every output</i> to load only the first four). Continuous rasters are shown with
+<b>bilinear resampling</b>, so the cells do not show as blocks when you zoom in; classes (evidence, water mask) stay
+crisp. Restyle them like any layer (<i>Layer Properties › Symbology</i>); the Identify tool reads depths cell
 by cell.</p>
 <figure><img src="figures/case_nyando_depth.jpg" alt="Nyando depth in a QGIS print layout"><figcaption><b>Figure 4.</b>
 The Nyando depth raster and flood polygons over the Sentinel-2 image, in a QGIS print layout with legend, scale bar and
@@ -420,6 +444,9 @@ to PDF</td></tr>
 zone of the area (or a CRS you choose) with <b>bilinear</b> or cubic resampling, float32, compressed. A DEM already in
 the target CRS at the target cell keeps its cells exactly. Use it when the same area is analysed many times, or to share
 a DEM; Quick flood depth reads tiles directly too.</p>
+<p><b>Draw a clip extent.</b> Without one, the whole mosaic is prepared: the six Kenya GEM tiles of UTM zone 36S make a
+DEM of about 4 billion cells (16 GB uncompressed) that takes several minutes even with the threaded warp. Clipped to the
+flood plus a 1 km buffer it prepares in seconds. The tool warns when the output will be very large.</p>
 <figure class="half"><img src="figures/dialog_prepare.jpg" alt="Prepare DEM dialog"><figcaption><b>Figure 6.</b>
 Prepare DEM; the extent can be taken from a layer or the map canvas.</figcaption></figure>
 <p>The output is checked, and the findings go to the log and a <code>.json</code> file beside it: <b>repeated rows or
@@ -469,7 +496,8 @@ false alarm).</p>
 <h2 id="scene3d"><span class="no">16</span>Export 3D scene</h2>
 <p>Rebuilds <code>scene3d.html</code> from a finished run's output folder (it reads <code>run.json</code> and the DEM
 again), so you can add line or polygon layers (roads, rivers, boundaries), change the level of detail or set the
-vertical exaggeration without running the analysis again.</p>
+vertical exaggeration without running the analysis again. The basemap and places options are the same as in Quick
+flood depth (section 8); the rendered basemap is kept as <code>scene3d_basemap.tif</code> in the run folder.</p>
 <figure class="half"><img src="figures/dialog_scene3d.jpg" alt="Export 3D scene dialog"><figcaption><b>Figure 7.</b>
 Export 3D scene.</figcaption></figure>
 
@@ -556,8 +584,11 @@ of the water that passed, along the debris path.</figcaption></figure>
 <p>NDWI (green, NIR) marks water; MNDWI (green, SWIR1) adds only its confident part (above max(threshold, 0.3)), which
 catches turbid water without the wet-soil over-mapping of MNDWI alone. The threshold is an edge-based Otsu (Donchyts et
 al. 2016) seeded at the physical value (0 for the indices, −16 dB for SAR VV), with a separability score eta; a
-threshold outside the physically usual range is refused. Small patches are removed and clouds masked from the blue
-band. In flood-trace mode the index is the NDVI change between the two dates.</p>
+threshold outside the physically usual range is refused. Pixels brighter in SWIR1 (B11) than open water ever is
+(reflectance above 0.15: dry soil, roofs, haze, thin cloud) are left out of the threshold and the water - this stopped
+cloud edges being mapped as water in a dry scene and cut false alarms on Sen1Floods11 from 16 % to 9 %. When the
+threshold is uncertain (eta below 0.65), cloud shadow within 1.5 km of cloud must have NDWI above 0 to count as water.
+Small patches are removed and clouds masked from the blue band, or from an SCL / cloud-mask file when given. In flood-trace mode the index is the NDVI change between the two dates.</p>
 <h3>Water surface and depth</h3>
 <p>The waterline is the flood cells next to valid dry ground; edges against NoData, cloud or permanent water are not used.
 Edge cells whose level departs from their neighbours by more than three robust standard deviations (embankments,
@@ -575,7 +606,8 @@ evidence layer classes each flood cell (appendix B).</p>
 <h2 id="validation"><span class="no">20</span>Validation</h2>
 <ul>
 <li><b>Classification</b>: all 446 hand-labelled chips of Sen1Floods11 (Bonafilia et al. 2020; 11 flood events), fully
-automatic: Sentinel-2 CSI 0.74 (F1 0.85, area bias 1.01), Sentinel-1 VV CSI 0.45.</li>
+automatic: Sentinel-2 CSI 0.76 (F1 0.86; hit rate 0.82, false alarms 9 %), Sentinel-1 VV CSI 0.45. A dry scene (Mai
+Mahiu, 12 May 2024, no standing water) maps 0.06 km² of ponds, where version 0.4.1 mapped 1.4 km² of cloud edge.</li>
 <li><b>Depth</b>: known water surfaces imposed on FABDEM, ALOS, TanDEM-X and GLO-30 + HAND at Nyando and Mai Mahiu. The
 P10–P90 band covers about 77–95 % of the true depths for valley-type floods; on wide flat floodplains the method still
 underestimates (section 21).</li>
@@ -657,6 +689,10 @@ lower level of detail.</td></tr>
 <tr><td class="k">MEMBERS</td><td>20</td><td>Ensemble members (0 = off)</td></tr>
 <tr><td class="k">DEM_SIGMA, CORR</td><td>0 (from name), 150 m</td><td>DEM error and its correlation length</td></tr>
 <tr><td class="k">SCENE3D</td><td>on</td><td>Write scene3d.html</td></tr>
+<tr><td class="k">DRAPE</td><td>none</td><td>3D scene: a map layer draped as the terrain texture (the image when empty)</td></tr>
+<tr><td class="k">DRAPE_CREDIT / DRAPE_PX</td><td>from the layer / 4096</td><td>Basemap attribution; texture size</td></tr>
+<tr><td class="k">POIS / POI_FIELD / POI_COLOR</td><td>none</td><td>3D scene: places shown as labelled pins</td></tr>
+<tr><td class="k">REFINE</td><td>2× finer</td><td>Write depth_refined.tif (off, 2×, 3×, 4×)</td></tr>
 <tr><td class="k">INDEX, THRESHOLD, TMETHOD</td><td>auto, empty, edge</td><td>Water index, manual threshold, threshold method</td></tr>
 <tr><td class="k">B_GREEN … B_BLUE</td><td>0</td><td>Band numbers in an unnamed multiband file</td></tr>
 <tr><td class="k">MIN_WATER, MAX_HOLE</td><td>10, 0 cells</td><td>Remove small patches; fill dry holes</td></tr>
@@ -670,7 +706,7 @@ lower level of detail.</td></tr>
 <tr><td class="k">RNG_SEED</td><td>42</td><td>Random seed</td></tr>
 <tr><td class="k">DEPTH_RAMP, DEPTH_MAX</td><td>Blues, 3 m</td><td>Depth colours</td></tr>
 <tr><td class="k">COL_PERM, COL_EDGE, COL_DOUBT, COL_MUD</td><td></td><td>Permanent water, flood edge, doubtful, mud and debris colours</td></tr>
-<tr><td class="k">LOAD_ALL</td><td>off</td><td>Load every output</td></tr>
+<tr><td class="k">LOAD_ALL</td><td>on</td><td>Load every output (in a layer group per run)</td></tr>
 <tr><td class="k">OUT_DIR</td><td></td><td>Output folder</td></tr>
 </tbody></table>
 <p>From the Python console:</p>

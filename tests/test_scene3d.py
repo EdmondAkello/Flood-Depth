@@ -63,6 +63,33 @@ def main():
     check("depth legend on the water", len(data["surfaces"][1]["style"]["classes"]) == 5)
     check("no network in the page", "<script src" not in page and "__SCENE__" not in page)
     check("vertical exaggeration chosen", 1.0 <= info["vertical_exaggeration"] <= 8.0)
+
+    print("\n4. Basemap drape (texture) and places")
+    from osgeo import gdal
+    hi = os.path.join(d, "basemap.tif")
+    b = g.bounds
+    ds = gdal.GetDriverByName("GTiff").Create(hi, 960, 720, 3, gdal.GDT_Byte)
+    ds.SetGeoTransform((b[0], (b[2] - b[0]) / 960, 0, b[3], 0, -(b[3] - b[1]) / 720))
+    ds.SetProjection(g.wkt)
+    for k in range(3):
+        ds.GetRasterBand(k + 1).WriteArray(np.full((720, 960), 60 + 50 * k, "uint8"))
+    ds = None
+    pts = ["POINT(502400 9898500)", "POINT(100 100)"]
+    info = S3.write_scene(os.path.join(d, "t.html"), g, dem, flood, wse, depth, evidence=evid, max_vertices=5000,
+                          drape_path=hi, drape_credit="Esri, Maxar, Earthstar Geographics",
+                          points=[(pts, g.wkt, ["Mai Mahiu", "far away"], "#d62728")])
+    page = open(info["path"], encoding="utf-8").read()
+    data = json.loads(re.search(r'<script id="scene-data" type="application/json">(.*?)</script>', page, re.S).group(1))
+    dr = data.get("drape") or {}
+    check("drape texture embedded as JPEG", dr.get("image", "").startswith("data:image/jpeg;base64,"))
+    check("texture at the basemap's own resolution (5 m), not the mesh's (30 m)",
+          abs(info["drape_cell_m"] - 5.0) < 0.2, f"{info['drape_cell_m']} m, {info['drape_texture']} px")
+    check("attribution carried to the page", dr.get("credit", "").startswith("Esri"))
+    check("texture box spans the scene", dr["box"][2] > dr["box"][0] and dr["box"][3] > dr["box"][1])
+    pl = [lb for lb in data["labels"] if lb["kind"] == "poi"]
+    check("places inside the scene labelled, outside ones dropped", [lb["text"] for lb in pl] == ["Mai Mahiu"],
+          str([lb["text"] for lb in pl]))
+    check("each place has a pin", sum(ln["kind"] == "Places" for ln in data["lines"]) == 1)
     try:
         S3.write_scene(os.path.join(d, "e.html"), g, dem, np.zeros_like(flood), wse, depth)
         check("no flood is refused", False)
