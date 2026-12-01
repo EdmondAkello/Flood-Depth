@@ -3,6 +3,7 @@
 [![tests](https://github.com/EdmondAkello/Flood-Depth/actions/workflows/tests.yml/badge.svg)](https://github.com/EdmondAkello/Flood-Depth/actions/workflows/tests.yml)
 ![QGIS 3.44 – 4.x](https://img.shields.io/badge/QGIS-3.44%20%E2%80%93%204.x-589632)
 ![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24721636.svg)](https://doi.org/10.5281/zenodo.24721636)
 
 FloodDepth turns a satellite image of a flood (or a flood-extent layer) and a DEM into a
 flood-depth map with uncertainty bands and a printable report, in one run, entirely inside QGIS.
@@ -137,6 +138,9 @@ guide) on QGIS 3.44 and 4.2 in Docker. GitHub Actions runs the same on every pus
 ## Citation
 
 Akello, E. (2026). *FloodDepth: flood extent, depth and uncertainty from satellite imagery and a
-DEM for QGIS.* https://github.com/EdmondAkello/Flood-Depth
+DEM in QGIS* (version 0.5.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721637
+
+To cite every version at once use the concept DOI https://doi.org/10.5281/zenodo.24721636 (it always resolves to
+the latest release). `CITATION.cff` gives the same in BibTeX / APA through GitHub's *Cite this repository*.
 
 Licensed under the GNU General Public License version 3 or later.
