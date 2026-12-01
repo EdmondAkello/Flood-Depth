@@ -2,6 +2,13 @@
 
 All notable changes to FloodDepth are recorded here.
 
+## [0.5.0] store package fix — 2026-12-01
+
+- `metadata.txt` parsed again by plugins.qgis.org (a bare % in the changelog stopped it); a test reads it the
+  same way.
+- **User guide button** on the Raster toolbar next to the FloodDepth button, and **Help › User guide (open)** in
+  the Processing Toolbox.
+
 ## [0.5.0] — 2026-12-01 (first QGIS plugin repository release)
 
 Archived on Zenodo: version DOI [10.5281/zenodo.24721637](https://doi.org/10.5281/zenodo.24721637); all versions

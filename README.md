@@ -49,8 +49,8 @@ without it.
 | Place | What is there |
 |---|---|
 | **Raster › FloodDepth** | Quick Flood Depth, Flood Depth over Time, Prepare DEM, Export 3D Scene, Classify Water, Compare Flood Extents, **User Guide** |
-| **Raster toolbar** | One FloodDepth button: a click opens Quick Flood Depth, the arrow lists the rest |
-| **Processing Toolbox › FloodDepth** | Every tool (batch mode, Graphical Modeler, `processing.run()`) |
+| **Raster toolbar** | **FloodDepth** (a click opens Quick Flood Depth, the arrow lists the rest) and **FloodDepth User Guide** |
+| **Processing Toolbox › FloodDepth** | Every tool (batch mode, Graphical Modeler, `processing.run()`), and *Help › User guide (open)* |
 | **Help** button in each dialog | That tool's section of the user guide (installed with the plugin, works offline) |
 
 ## Quick start

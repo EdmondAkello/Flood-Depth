@@ -48,6 +48,7 @@ class FloodDepthPlugin(object):
         self.actions = []
         self.toolbar_action = None
         self.toolbar_menu = None
+        self.guide_action = None
 
     def initProcessing(self):
         if self.provider is None:
@@ -91,6 +92,12 @@ class FloodDepthPlugin(object):
         self.toolbar_action.setMenu(self.toolbar_menu)
         self.toolbar_action.triggered.connect(lambda _checked=False: self.open_tool("flooddepth:quickflooddepth"))
         self.iface.addRasterToolBarIcon(self.toolbar_action)
+        # a second button: the user guide, one click away
+        self.guide_action = QAction(QgsApplication.getThemeIcon("/mActionHelpContents.svg"), "FloodDepth User Guide",
+                                    window)
+        self.guide_action.setToolTip("FloodDepth User Guide (offline; every tool's Help button opens its section)")
+        self.guide_action.triggered.connect(self.open_guide)
+        self.iface.addRasterToolBarIcon(self.guide_action)
         try:
             from qgis.PyQt.QtWidgets import QToolButton
             button = self.iface.rasterToolBar().widgetForAction(self.toolbar_action)
@@ -124,6 +131,9 @@ class FloodDepthPlugin(object):
             self.iface.removeRasterToolBarIcon(self.toolbar_action)
         self.toolbar_action = None
         self.toolbar_menu = None
+        if self.guide_action is not None and self.iface is not None:
+            self.iface.removeRasterToolBarIcon(self.guide_action)
+        self.guide_action = None
         if self.provider is not None:
             QgsApplication.processingRegistry().removeProvider(self.provider)
             self.provider = None

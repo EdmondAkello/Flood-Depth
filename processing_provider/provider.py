@@ -20,6 +20,7 @@ from .alg_depth import DepthFromSurfaceAlgorithm, DepthConstantLevelAlgorithm
 from .alg_compare import CompareExtentsAlgorithm
 from .alg_prepare_dem import PrepareDemAlgorithm
 from .alg_scene3d import Scene3dAlgorithm
+from .alg_guide import UserGuideAlgorithm
 
 
 class FloodDepthProvider(QgsProcessingProvider):
@@ -28,7 +29,7 @@ class FloodDepthProvider(QgsProcessingProvider):
         for alg in (QuickFloodDepthAlgorithm(), FloodSeriesAlgorithm(), PrepareDemAlgorithm(),
                     ClassifyWaterAlgorithm(), SupervisedWaterAlgorithm(), SurfaceFromExtentAlgorithm(),
                     DepthFromSurfaceAlgorithm(), DepthConstantLevelAlgorithm(), CompareExtentsAlgorithm(),
-                    Scene3dAlgorithm()):
+                    Scene3dAlgorithm(), UserGuideAlgorithm()):
             self.addAlgorithm(alg)
 
     def id(self):
