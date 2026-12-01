@@ -11,15 +11,19 @@
 html{background:#f1f1f7}
 body{font:14.5px/1.58 "Segoe UI",Inter,system-ui,-apple-system,Roboto,"Liberation Sans",sans-serif;color:var(--fg);
 background:#fff;margin:24px auto;max-width:1060px;padding:0 0 36px;box-shadow:0 2px 18px #2b276614;border-radius:8px}
-.cover{background:linear-gradient(90deg,var(--indigo-soft),#f8f8fd 70%);border-left:8px solid var(--indigo);
-border-bottom:3px solid var(--amber);padding:34px 44px 26px;border-radius:8px 8px 0 0}
-.cover .kicker{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#b06e0c;font-weight:600;margin-bottom:8px}
-.cover h1{color:var(--navy);font-size:34px;margin:0 0 2px;letter-spacing:-.01em}
-.cover .sub{font-size:19px;color:var(--indigo);margin:0 0 18px}
+.cover{position:relative;overflow:hidden;background:var(--navy);color:#fff;min-height:1180px;border-radius:8px 8px 0 0}
+.cover .hero{position:absolute;top:0;left:0;right:0;height:62%;background:url(figures/cover_nyando.jpg) center 60%/cover no-repeat}
+.cover .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(43,39,102,0) 40%,
+rgba(43,39,102,.85) 78%,rgba(43,39,102,1) 96%)}
+.cover .text{position:relative;padding:610px 56px 90px}
+.cover .kicker{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:#f5c26b;font-weight:600;margin-bottom:10px}
+.cover h1{color:#fff;font-size:46px;margin:0 0 6px;letter-spacing:-.015em}
+.cover .sub{font-size:20px;color:#dcdaf3;margin:0 0 26px}
 .cover table{width:auto;font-size:13px;margin:0}
-.cover td{border:none;padding:2px 18px 2px 0;background:none!important}
-.cover td:first-child{color:var(--muted);white-space:nowrap}
-.cover .data{margin-top:14px;font-size:12.5px;color:var(--muted);max-width:760px}
+.cover td{border:none;padding:2px 22px 2px 0;background:none!important;color:#dcdaf3;vertical-align:top}
+.cover td:first-child{color:#fff;font-weight:600;white-space:nowrap}
+.cover .data{position:absolute;left:56px;right:56px;bottom:24px;margin:0;padding-top:10px;border-top:1px solid #4d49a0;
+font-size:11.5px;color:#aeabd6}
 main{padding:4px 44px 0}
 h1.part{font-size:24px;color:var(--navy);margin:44px 0 4px}
 h1.part .num{display:block;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--teal);margin-bottom:2px}
@@ -71,9 +75,12 @@ a{color:var(--indigo)}
 @page{size:A4;margin:16mm 14mm 18mm 14mm;
 @bottom-left{content:"FloodDepth - User Guide and Technical Manual";font:8pt system-ui,sans-serif;color:#5b6575}
 @bottom-right{content:"Page " counter(page) " of " counter(pages);font:8pt system-ui,sans-serif;color:#5b6575}}
+@page cover{margin:0;@bottom-left{content:none}@bottom-right{content:none}}
 @media print{
 html{background:#fff}body{margin:0;max-width:none;box-shadow:none;border-radius:0;font-size:9.5pt}
-.cover{border-radius:0;padding:22mm 12mm 10mm}.cover h1{font-size:28pt}main{padding:0 2px}.foot{margin:18px 2px 0}
+.cover{page:cover;width:210mm;height:297mm;min-height:0;border-radius:0;break-after:page}
+.cover .text{padding:150mm 18mm 0}.cover h1{font-size:32pt}.cover .sub{font-size:15pt;margin-bottom:9mm}
+.cover table{font-size:9.3pt}.cover .data{left:18mm;right:18mm;bottom:13mm;font-size:8pt}main{padding:0 2px}.foot{margin:18px 2px 0}
 .toc{break-before:page}
 h1.part{break-before:page;margin-top:0;padding-top:8mm;font-size:18pt}
 h2{font-size:13pt;break-after:avoid}h3{font-size:11pt;break-after:avoid}
@@ -84,7 +91,9 @@ table{font-size:8.3pt}th,td{padding:1mm 1.6mm}tr,figure,.note,.tip,.warn,.recipe
 </head>
 <body>
 <header class="cover">
-<div class="kicker">QGIS plugin · QGIS 3.44 to 4.x</div>
+<div class="hero"></div>
+<div class="text">
+<div class="kicker">QGIS plugin · Version 0.5.0</div>
 <h1>FloodDepth</h1>
 <div class="sub">User Guide and Technical Manual</div>
 <table>
@@ -99,9 +108,12 @@ for QGIS [Software]. https://github.com/EdmondAkello/Flood-Depth</td></tr>
 <tr><td>Licence</td><td>GNU General Public License v3 or later</td></tr>
 <tr><td>Edition</td><td>December 2026 (version 0.5.0)</td></tr>
 </table>
-<p class="data">The worked examples use two flood events in Kenya, both from public data: the Nyando floods on the Kano
-plains (Sentinel-2, 5 May 2024) and the Mai Mahiu flash flood of 29 April 2024 (Sentinel-2 before and after, TanDEM-X).
-Every figure was produced by the plugin, or by QGIS from the plugin's outputs.</p>
+</div>
+<p class="data">Cover: the Nyando floods on the Kano plains, 5 May 2024 - flood depth from FloodDepth (blue, darker is
+deeper) on the Sentinel-2 image in the plugin's 3D scene, vertical exaggeration 8×. Contains modified Copernicus Sentinel-2
+data (2024). The worked examples use two flood events in Kenya, both from public data: Nyando (Sentinel-2, 5 May 2024)
+and the Mai Mahiu flash flood of 29 April 2024 (Sentinel-2 before and after, TanDEM-X). Every figure was produced by the
+plugin, or by QGIS from the plugin's outputs.</p>
 </header>
 <main>
 
