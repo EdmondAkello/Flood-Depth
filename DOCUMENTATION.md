@@ -342,6 +342,37 @@ flood among crops than Sentinel-2, and a rendered 'False color' image allows
 NDWI only; the summary warns when the dates mix them. The maximum depth is the
 deepest water *seen*, not the peak, which may fall between overpasses.
 
+### 8.2 Exposure and KMZ (*Exposure*, *Export to Google Earth (KMZ)*)
+
+`core/exposure.py` samples a run's `depth.tif` (and, when present, `depth_p10.tif`,
+`depth_p90.tif` and `flood_probability.tif` from the same folder) under:
+
+- **polygons** (buildings): every cell the footprint touches (GDAL `ALL_TOUCHED`,
+  feature ids burnt into one raster); a footprint that keeps no cell because a
+  neighbour in the same cell was burnt last is sampled at its centroid. The
+  feature depth is the deepest touched cell, with the mean as well;
+- **points** (places, building points): the cell under the point;
+- **lines** (roads): pieces of at most half a cell, sampled at their middle and
+  measured in metres (in the UTM zone of the grid centre when the grid is in
+  degrees).
+
+Counts by depth class (default limits 0.5, 1, 2 m) are repeated with the P10 and
+P90 rasters. Those are cell-wise ensemble percentiles, so the low and high
+counts bracket the spread; they are not percentiles of the count. The expected
+count is the sum of flood probabilities (roads: the probability-weighted
+length). 505,757 Open Buildings footprints over Nyando take about 25 s.
+
+`core/kmz.py` writes KML 2.2 in a zip: depth classes polygonised from the depth
+raster (simplified to half a cell, filled with the run's depth ramp), the
+`flood_extent` outline, optional places sampled as above, and the depth raster
+as a PNG ground overlay in EPSG:4326 (hidden by default).
+
+The 3D viewer's **rising water** draws one horizontal level over the terrain
+mesh in its own shader, coloured by level minus ground and discarded where the
+ground is above it (a constant-stage "bathtub", like *Depth from a constant
+level*). The slider spans the lowest ground to 1 m above the 95th percentile of
+the mapped water levels.
+
 ## 9. Validation
 
 Three kinds of evidence, each reproducible from the repository (`tests/`,
@@ -543,6 +574,21 @@ event — where the evidence is weak the output says so.
 why). 16.7 km² of water on the floodplain within the scene; interior mean
 1.22 m, P90 3.06 m; DEM error is the largest term (σ assumed 2 m because the
 file name does not name the product — set it when known).
+
+### 9.4a Nyando against Copernicus GFM
+
+The CEMS Global Flood Monitoring ensemble (Sentinel-1, public EODC STAC
+collection `GFM`) for 6 May 2024 maps 6.6 km² of flood over the Nyando area,
+with an exclusion mask over 1,140 km² (45 %) where SAR cannot see flooding
+(vegetation, built-up land, radar shadow). Scored on GFM-visible cells, CSI is
+low for every variant (0.05–0.10), because FloodDepth's Sentinel-2 extent holds
+far more shallow water than GFM. 86 % of GFM's flood lies in FloodDepth's flood
+or permanent water with the default index (88 % MNDWI-only). In a run with a
+30 April pre-event image, half of it was labelled permanent, because the plain
+was already flooding (GFM: 4.4 km² on 24 April). GFM's likelihood over the
+default index's extra water is low (median 10 %), and MNDWI-only adds about
+50 km² that GFM does not see as open water. The classifier was therefore left
+unchanged. GFM cannot test the shallow water in vegetation either way.
 
 ### 9.5 Google GEM 15 m DTM (`benchmarks/dem_gem15.py`)
 

@@ -13,7 +13,8 @@ Scripts that rebuild the figures and numbers in `help/user-guide.html`. None of 
 
 Paths come from environment variables:
 
-- `FD_DATA`: the root that holds the case data in the same folders as on the author's laptop (see `cases.py`).
+- `FD_DATA`: the root that holds the case data in the same folders as on the author's laptop (see `cases.py`);
+  `FD_CLIPS` overrides the DEM-clip folder.
 - `FD_CASES`: where `cases.py` writes the runs and where `derive.py` / `layouts.py` read them.
 - `FD_OUT`: where figures are written.
 

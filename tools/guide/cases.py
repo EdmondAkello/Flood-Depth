@@ -23,7 +23,8 @@ from flooddepth.core.pipeline import QuickOptions, run_quick  # noqa: E402
 
 DATA = os.environ.get("FD_DATA", "/mnt/user-data/uploads")
 CASES = os.environ.get("FD_CASES", os.path.join(os.getcwd(), "cases"))
-CLIPS = os.path.join(DATA, "QGIS Plugin Development", "Flood Depth Plugin", "test_data", "dem_clips")
+CLIPS = os.environ.get("FD_CLIPS", os.path.join(DATA, "QGIS Plugin Development", "Flood Depth Plugin", "test_data",
+                                                "dem_clips"))
 
 
 def options(which, dem="fabdem", members=20, cell=0.0):
