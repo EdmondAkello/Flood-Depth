@@ -151,7 +151,30 @@ def _stretch(a):
     return np.clip(255.0 * (np.nan_to_num(a, nan=lo) - lo) / max(hi - lo, 1e-9), 0, 255)
 
 
-def drape_image(drape_path, box_grid, max_px=MAX_TEXTURE):
+DARK_P98 = 128.0     # an 8-bit image whose 98th percentile is below this is raw reflectance, not a rendered map
+
+
+def stretch_bands(bands, mode="auto"):
+    """0-255 display bands. mode True: one 2-98 % stretch over all bands together (keeps the colour
+    balance; for image files such as Sentinel Hub 8-bit Raw bands, reflectance x 255, which QGIS
+    renders without a stretch and so look dark). False: as they are (rendered web basemaps).
+    'auto': non-8-bit bands stretched each; 8-bit kept unless the image is dark (98th percentile of
+    all bands below DARK_P98), then stretched together."""
+    fin = np.concatenate([b[np.isfinite(b)] for b in bands]) if bands else np.zeros(0)
+    if fin.size == 0:
+        return [np.zeros(b.shape, "float32") for b in bands]
+    byte = fin.min() >= 0 and 2 < fin.max() <= 255
+    if mode == "auto":
+        if not byte:
+            return [_stretch(b) for b in bands]
+        mode = bool(np.percentile(fin, 98) < DARK_P98)
+    if not mode:
+        return [np.nan_to_num(b, nan=0.0) if byte else _stretch(b) for b in bands]
+    lo, hi = np.percentile(fin, [2, 98])
+    return [np.clip(255.0 * (np.nan_to_num(b, nan=lo) - lo) / max(hi - lo, 1e-9), 0, 255) for b in bands]
+
+
+def drape_image(drape_path, box_grid, max_px=MAX_TEXTURE, stretch="auto"):
     """(H x W x 3 uint8 texture of `drape_path` on `box_grid`'s extent, Grid of the texture).
 
     The texture cell is the finer of the source's own cell and the extent /
@@ -173,8 +196,8 @@ def drape_image(drape_path, box_grid, max_px=MAX_TEXTURE):
             return None, tg
         e = ~np.isfinite(a)
         empty = e if empty is None else (empty & e)
-        bands.append(_stretch(a))
-    tex = np.clip(np.dstack(bands), 0, 255).astype("uint8")
+        bands.append(a)
+    tex = np.clip(np.dstack(stretch_bands(bands, stretch)), 0, 255).astype("uint8")
     drape_image.empty = empty      # cells the basemap does not cover (filled from the vertex colours later)
     return tex, tg
 
@@ -235,10 +258,31 @@ def _points(points, grid_wkt):
     return out
 
 
+def stage_range(terrain_z, water_levels, origin_z, cell, stops):
+    """Slider range for the rising-water sweep (a constant level over the terrain mesh): from the
+    lowest terrain to 1 m above the 95th percentile of the mapped water levels (a few upland water
+    cells would otherwise stretch the range far above the floodplain), or to the terrain's 75th
+    percentile when no water is mapped. Levels relative to the scene origin; `observed` is the
+    median mapped water level. The viewer also takes a typed level outside the range."""
+    tz = np.asarray(terrain_z, "float64")
+    tz = tz[np.isfinite(tz)]
+    if tz.size < 3:
+        return None
+    lo = float(np.min(tz))
+    wl = None if water_levels is None else np.asarray(water_levels, "float64")
+    wl = None if wl is None or not np.isfinite(wl).any() else wl[np.isfinite(wl)]
+    top = float(np.percentile(wl, 95)) + 1.0 if wl is not None else float(np.percentile(tz, 75))
+    top = min(max(top, lo + 0.5), float(np.max(tz)))
+    obs = float(np.median(wl)) if wl is not None else None
+    return {"min": round(lo - origin_z, 3), "max": round(top - origin_z, 3),
+            "observed": None if obs is None else round(obs - origin_z, 3), "cell": float(cell),
+            "classes": _classes(stops)}
+
+
 def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, backdrop=None, style=None,
                 extent_wkts=None, extent_crs=None, lines=None, title="Flood depth - 3D scene",
                 max_vertices=MAX_VERTICES, vertical_exaggeration=None, drape_path=None, drape_credit=None,
-                points=None):
+                points=None, drape_stretch="auto"):
     """Write the 3D scene HTML. `lines`: [(name, kind, wkts, crs_wkt, '#rrggbb')] drawn on the
     terrain (connectivity features, area of interest). `drape_path`: a georeferenced RGB image
     (e.g. a basemap rendered by QGIS) draped as a texture at its own resolution, with
@@ -265,7 +309,7 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
     tex = tex_grid = None
     if drape_path:
         try:
-            tex, tex_grid = drape_image(drape_path, sub)
+            tex, tex_grid = drape_image(drape_path, sub, stretch=drape_stretch)
             if tex is not None and float(tex.reshape(-1, 3).std(axis=0).max()) < 2.0:
                 tex = None     # a flat colour: the basemap did not render (no tiles came back)
             if tex is not None and backdrop is None:
@@ -439,6 +483,9 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
             "vertical_exaggeration": ve, "background": "#ffffff",
             "ground_mode": "exported", "contours": False,
             "surfaces": surfaces, "meshes": meshes, "lines": out_lines, "labels": labels, "views": views}
+    stage = stage_range(t_xyz[:, 2], ws[w_keep] if w_keep.any() else None, origin[2], cell, stops)
+    if stage is not None:
+        data["stage"] = stage
     if tex is not None:
         data["ground_mode"] = "basemap"
         tb = tex_grid.bounds
@@ -481,7 +528,8 @@ def scene_bounds(out_dir):
 
 
 def scene_from_folder(out_dir, path=None, max_vertices=MAX_VERTICES, style=None, extra_lines=None,
-                      vertical_exaggeration=None, drape_path=None, drape_credit=None, points=None):
+                      vertical_exaggeration=None, drape_path=None, drape_credit=None, points=None,
+                      drape_stretch="auto"):
     """Rebuild the arrays of a finished Quick flood depth run (run.json and its rasters) and write
     the scene. The DEM is read again from the path recorded in run.json."""
     from . import dem as DM
@@ -527,4 +575,4 @@ def scene_from_folder(out_dir, path=None, max_vertices=MAX_VERTICES, style=None,
                        other=other, backdrop=bd, style=style or o.get("map_style"), extent_wkts=ext,
                        extent_crs=grid.wkt, lines=extra_lines, title=f"Flood depth - {os.path.basename(out_dir)}",
                        max_vertices=max_vertices, vertical_exaggeration=vertical_exaggeration,
-                       drape_path=drape_path, drape_credit=drape_credit, points=points)
+                       drape_path=drape_path, drape_credit=drape_credit, points=points, drape_stretch=drape_stretch)

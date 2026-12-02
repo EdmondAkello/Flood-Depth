@@ -118,6 +118,12 @@ def _shell_checks(prov):
           not iface.toolbar.actions() and QgsApplication.processingRegistry().providerById("flooddepth") is None)
 
 
+def context_layer(ref):
+    """A sink output (a layer or a file path) as a layer."""
+    from qgis.core import QgsVectorLayer
+    return ref if not isinstance(ref, str) else QgsVectorLayer(ref, "out", "ogr")
+
+
 def main(in_qgis=False):
     app = None if in_qgis else _start_qgis()
     import processing
@@ -128,7 +134,7 @@ def main(in_qgis=False):
     QgsApplication.processingRegistry().addProvider(prov)
     ids = sorted(a.id() for a in prov.algorithms())
     print("\n1. Provider")
-    check("11 algorithms registered (with the User guide)", len(ids) == 11 and "flooddepth:userguide" in ids,
+    check("13 algorithms registered (with the User guide)", len(ids) == 13 and "flooddepth:userguide" in ids,
           ", ".join(ids))
     os.environ["FLOODDEPTH_NO_BROWSER"] = "1"
     rg = processing.run("flooddepth:userguide", {})
@@ -338,6 +344,46 @@ def main(in_qgis=False):
         check("an RGB image given as the DEM is refused", False)
     except Exception as exc:
         check("an RGB image given as the DEM is refused", "not a DEM" in str(exc), str(exc)[:90])
+
+    print("\n10c. Exposure: buildings, roads and places")
+    bl = QgsVectorLayer("Polygon?crs=" + QgsRasterLayer(dem, "d").crs().authid(), "buildings", "memory")
+    dq, gq, _ = _read(r["DEPTH"])
+    wr, wc = np.nonzero(np.nan_to_num(dq, nan=0.0) > 0.05)
+    dr_, dc_ = np.nonzero(~np.isfinite(dq))
+    pick = [(wr[k], wc[k]) for k in np.linspace(0, wr.size - 1, 10).astype(int)] + \
+        [(dr_[k], dc_[k]) for k in np.linspace(0, dr_.size - 1, 10).astype(int)]
+    feats = []
+    for rr_, cc_ in pick:
+        x = gq[0] + gq[1] * (cc_ + 0.5) - 3
+        y = gq[3] + gq[5] * (rr_ + 0.5) - 3
+        fb = QgsFeature()
+        fb.setGeometry(QgsGeometry.fromWkt(f"POLYGON(({x} {y},{x + 6} {y},{x + 6} {y + 6},{x} {y + 6},{x} {y}))"))
+        feats.append(fb)
+    bl.dataProvider().addFeatures(feats)
+    rx = processing.run("flooddepth:exposure", {
+        "DEPTH": r["DEPTH"], "BUILDINGS": bl, "ROADS": os.path.join(tmp, "river.gpkg"), "PLACES": pl,
+        "BREAKS": "0.5, 1, 2", "BUILDINGS_OUT": os.path.join(tmp, "bld.gpkg"), "ROADS_OUT": os.path.join(tmp, "rds.gpkg"),
+        "PLACES_OUT": os.path.join(tmp, "plc.gpkg"),
+        "REPORT": os.path.join(tmp, "exposure.html")})
+    bo = context_layer(rx["BUILDINGS_OUT"])
+    nfl = sum(1 for f in bo.getFeatures() if f["fd_flooded"] == 1)
+    check("exposure: the 10 buildings on wet cells flooded, the 10 on dry cells not",
+          nfl == 10 and rx["BUILDINGS_FLOODED"] == 10, f"{nfl} of 20")
+    check("exposure: P10 / P90 / probability picked up next to depth.tif",
+          any(f["fd_p90"] is not None and f["fd_prob"] is not None for f in bo.getFeatures() if f["fd_flooded"] == 1))
+    check("exposure: road length flooded", rx["ROADS_FLOODED_KM"] > 0, f"{rx['ROADS_FLOODED_KM']:.3f} km")
+    po = context_layer(rx["PLACES_OUT"])
+    check("exposure: places keep their name field", [f["name"] for f in po.getFeatures()] == ["Health centre"])
+    with open(rx["REPORT"], encoding="utf-8") as fh:
+        check("exposure summary written", "High (P90 depth)" in fh.read())
+    del bo, po, bl, feats
+
+    print("\n10d. KMZ for Google Earth")
+    rk = processing.run("flooddepth:kmz", {"DEPTH": r["DEPTH"], "PLACES": pl, "OUTPUT": os.path.join(tmp, "f.kmz")})
+    import zipfile as _zf
+    kml = _zf.ZipFile(rk["OUTPUT"]).read("doc.kml").decode("utf-8")
+    check("KMZ has depth classes, flood edge and the place", "Depth classes" in kml and "Flood edge" in kml
+          and "Health centre" in kml)
 
     print("\n11. Plugin shell: Raster menu, toolbar button, unload")
     _shell_checks(prov)

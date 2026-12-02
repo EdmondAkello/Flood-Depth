@@ -83,6 +83,8 @@ without it.
 | **Flood depth over time** | Quick flood depth per image date; maximum observed depth, dates flooded, `series.html` |
 | **Prepare DEM** | Merge tiles, clip with a buffer, reproject to UTM (bilinear), check for resampling artefacts |
 | **Export 3D scene** | Rebuild the interactive 3D scene of a run with your own layers and level of detail |
+| **Exposure** | Buildings, places and road length by depth class, with P10–P90 counts; layers with depth fields and an HTML summary |
+| **Export to Google Earth (KMZ)** | Depth classes, flood edge, places with depth and the depth image as a KMZ |
 | 1. Classify water from imagery | Water mask and polygons (water or flood-trace mode) |
 | 1b. Classify water from training polygons | RGB, drone or aerial images; scenes where the indices fail |
 | 2. Water surface and depth from a flood extent | Polygons or a mask + DEM (or HAND) → surface and depth |
@@ -141,8 +143,8 @@ Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks
       help/                  the user guide shipped with the plugin
       tests/                 pure suites + qgis_smoke.py      tools/dev/   test runners, zip builder
 
-`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 12 pure suites (213 checks, with and without
-SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (56 checks: every tool through
+`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 14 pure suites (281 checks, with and without
+SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (62 checks: every tool through
 Processing, the 3D scene with a basemap and places, the menu, toolbar and guide) on QGIS 3.44 and 4.2
 in Docker. GitHub Actions runs the same on every push and pull request.
 `bash tools/dev/make_zip.sh` builds the plugin zip.

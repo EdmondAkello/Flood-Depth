@@ -4,6 +4,35 @@ All notable changes to FloodDepth are recorded here.
 
 ## [Unreleased]
 
+### Added
+- **Exposure: buildings, roads and places by depth** (Processing > FloodDepth > Impact, and the Raster menu):
+  counts buildings (polygons or points, e.g. Google Open Buildings, OSM) and places, and measures road length,
+  in each depth class (0.5 / 1 / 2 m by default) of a run. With the run's uncertainty rasters (found next to
+  `depth.tif`) every count is repeated with the P10 and P90 depths, and the expected count is the sum of flood
+  probabilities. Outputs: the layers with `fd_depth`, `fd_p10`, `fd_p90`, `fd_prob`, `fd_class`, `fd_flooded`
+  (roads: flooded length and its low / high / expected values) and an HTML summary in the report style.
+  Nyando: 505,757 Open Buildings footprints in about 25 s.
+- **Export to Google Earth (KMZ)**: depth classes in the run's colours, the flood edge, places with depth,
+  P10-P90 and flood probability in their pop-ups, and the depth raster as an image overlay (off by default).
+- **Rising water in the 3D scene**: one constant level over the terrain, coloured by depth; slider, typed level
+  and Play (a sweep from the lowest ground to 1 m above the mapped water levels), with the level, the area below
+  it and the deepest point. A what-if view, not the mapped flood; the mapped water is hidden while it is on.
+- User guide: sections 17 (Exposure) and 18 (KMZ), *Rising water* in section 8, the Copernicus GFM comparison
+  for Nyando (sections 19 and 22) and a pre-event-image check in the QC list. Sections 17-24 are now 19-26.
+- `tools/guide/`: the scripts that rebuild the guide's case runs, recipe checks, map layouts and dialog
+  screenshots.
+
+### Fixed
+- **Dark drapes from image files**: QGIS draws 8-bit multiband images without a stretch, so Copernicus Browser
+  *Raw* bands draped almost black in the 3D scene. An image file is now stretched 2-98 % (one stretch for all
+  bands); web basemaps and WMS are kept as drawn, unless they come back dark.
+
+### Checked, unchanged
+- **Nyando against Copernicus GFM** (Sentinel-1, 6 May 2024): GFM sees 6.6 km² of flood and excludes 45 % of
+  the area (vegetation, built-up land); 86 % of its flood lies in FloodDepth's water. It does not support
+  MNDWI-only, so the default index stays (DOCUMENTATION 9.4a).
+
+### Earlier in this cycle
 - **User guide button** on the Raster toolbar next to the FloodDepth button, and **Help › User guide (open)** in
   the Processing Toolbox (every tool dialog's Help button still opens that tool's section).
 - `metadata.txt` has no bare % (the plugin repository's parser rejects it; the 0.5.0 package was corrected
