@@ -1,7 +1,11 @@
 # FloodDepth — flood extent, depth and uncertainty for QGIS
 
+![Nyando floods, 5 May 2024: flood depth from FloodDepth on the Sentinel-2 image in the plugin's 3D scene](help/figures/cover_nyando.jpg)
+
+[![QGIS plugin](https://img.shields.io/badge/QGIS%20plugin-FloodDepth-589632?logo=qgis)](https://plugins.qgis.org/plugins/flooddepth/)
 [![tests](https://github.com/EdmondAkello/Flood-Depth/actions/workflows/tests.yml/badge.svg)](https://github.com/EdmondAkello/Flood-Depth/actions/workflows/tests.yml)
 ![QGIS 3.44 – 4.x](https://img.shields.io/badge/QGIS-3.44%20%E2%80%93%204.x-589632)
+[![Release](https://img.shields.io/github/v/release/EdmondAkello/Flood-Depth)](https://github.com/EdmondAkello/Flood-Depth/releases)
 ![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24721636.svg)](https://doi.org/10.5281/zenodo.24721636)
 
@@ -9,7 +13,12 @@ FloodDepth turns a satellite image of a flood (or a flood-extent layer) and a DE
 flood-depth map with uncertainty bands and a printable report, in one run, entirely inside QGIS.
 No external programs and no pip installs: it uses NumPy and the GDAL bindings that QGIS ships.
 
-![FloodDepth run report: key figures, warnings, and the depth and flood-probability maps](help/figures/report_top.jpg)
+**Install:** in QGIS, *Plugins › Manage and Install Plugins*, search **FloodDepth**
+([plugin page](https://plugins.qgis.org/plugins/flooddepth/)).
+
+| Run report (prints to PDF) | Interactive 3D scene (one offline HTML file) |
+|---|---|
+| ![Run report: key figures, warnings, depth and flood-probability maps](help/figures/report_top.jpg) | ![3D scene of the Mai Mahiu flash flood: terrain, water by depth, mud and debris](help/figures/scene3d_maimahiu.jpg) |
 
 ## What it does
 
@@ -39,7 +48,8 @@ No external programs and no pip installs: it uses NumPy and the GDAL bindings th
 
 ## Install
 
-*Plugins › Manage and Install Plugins*, search **FloodDepth**, or *Install from ZIP* with a
+*Plugins › Manage and Install Plugins*, search **FloodDepth**
+([plugins.qgis.org](https://plugins.qgis.org/plugins/flooddepth/)), or *Install from ZIP* with a
 [release](https://github.com/EdmondAkello/Flood-Depth/releases) zip. QGIS 3.44 to 4.x; nothing else
 to install. When SciPy is present (most QGIS installs) a few steps use it; the results are the same
 without it.
@@ -84,10 +94,11 @@ The 0.3 algorithm ids are kept.
 
 ## Outputs
 
-`depth.tif`, `depth_refined.tif` (smooth edges on a finer grid), `wse.tif`, `evidence.tif`, `depth_p10/p50/p90.tif`, `flood_probability.tif`,
-`water_mask.tif`, `flood_extent.gpkg`, `report.html` (print to PDF), `scene3d.html` (interactive 3D)
-and `run.json` (every number and decision). The report's map colours can be set in the dialog (depth ramp, permanent water,
-flood edge, doubtful cells).
+`depth.tif`, `depth_refined.tif` (smooth edges on a finer grid), `wse.tif`, `evidence.tif`,
+`depth_p10/p50/p90.tif`, `flood_probability.tif`, `water_mask.tif`, `flood_extent.gpkg`, `report.html`
+(print to PDF), `scene3d.html` (interactive 3D) and `run.json` (every number and decision). Every output
+loads into the map in a layer group per run. The map colours can be set in the dialog (depth ramp,
+permanent water, flood edge, doubtful cells, mud).
 
 ## Validation (summary)
 
@@ -95,8 +106,8 @@ flood edge, doubtful cells).
   automatic: Sentinel-2 CSI 0.76 (F1 0.86, false alarms 9 %), Sentinel-1 VV CSI 0.45. A dry scene
   (Mai Mahiu, 12 May 2024) maps 0.06 km² of ponds and no flood.
 - **Depth.** Known water surfaces were imposed on FABDEM, ALOS, TanDEM-X and GLO-30 + HAND at
-  Nyando and Mai Mahiu, and the GEM 15 m DTM was compared with them. The P10–P90 band covers about 77–95 % of the true depths
-  for valley-type floods.
+  Nyando and Mai Mahiu, and the GEM 15 m DTM was compared with them. The P10–P90 band covers about
+  77–95 % of the true depths for valley-type floods.
 
 Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks/`.
 
@@ -126,13 +137,14 @@ Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks
         report.py, style.py, series.py                report, its look, the time series
         scene3d.py, viewer3d.html                     the interactive 3D scene
       processing_provider/   the only place QGIS and core meet
-      plugin.py              menu, toolbar button, guide
+      plugin.py              Raster menu, toolbar buttons, user guide
       help/                  the user guide shipped with the plugin
       tests/                 pure suites + qgis_smoke.py      tools/dev/   test runners, zip builder
 
-`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 11 pure suites (190 checks, with and without
-SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (50 checks: every tool through Processing, plus the menu, toolbar and
-guide) on QGIS 3.44 and 4.2 in Docker. GitHub Actions runs the same on every push and pull request.
+`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 12 pure suites (213 checks, with and without
+SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (56 checks: every tool through
+Processing, the 3D scene with a basemap and places, the menu, toolbar and guide) on QGIS 3.44 and 4.2
+in Docker. GitHub Actions runs the same on every push and pull request.
 `bash tools/dev/make_zip.sh` builds the plugin zip.
 
 ## Citation
@@ -143,4 +155,5 @@ DEM in QGIS* (version 0.5.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.
 To cite every version at once use the concept DOI https://doi.org/10.5281/zenodo.24721636 (it always resolves to
 the latest release). `CITATION.cff` gives the same in BibTeX / APA through GitHub's *Cite this repository*.
 
-Licensed under the GNU General Public License version 3 or later.
+Licensed under the GNU General Public License version 3 or later. Author: Edmond Akello
+([ORCID 0009-0009-5901-4574](https://orcid.org/0009-0009-5901-4574)).

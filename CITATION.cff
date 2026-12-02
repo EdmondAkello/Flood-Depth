@@ -10,7 +10,7 @@ abstract: >-
   along the flood edge (FwDET) or a HAND raster. Runs entirely inside QGIS with NumPy and GDAL.
 authors:
   - family-names: Akello
-    given-names: Edmond Francis Oduor
+    given-names: Edmond
     email: akelloedmond@gmail.com
     orcid: "https://orcid.org/0009-0009-5901-4574"
 doi: "10.5281/zenodo.24721636"
