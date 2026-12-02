@@ -2,6 +2,15 @@
 
 All notable changes to FloodDepth are recorded here.
 
+## [Unreleased]
+
+- **User guide button** on the Raster toolbar next to the FloodDepth button, and **Help › User guide (open)** in
+  the Processing Toolbox (every tool dialog's Help button still opens that tool's section).
+- `metadata.txt` has no bare % (the plugin repository's parser rejects it; the 0.5.0 package was corrected
+  before approval); `tests/test_metadata.py` reads it the same way.
+- Developer configuration (`.flake8` and similar) is no longer packaged: the repository's security scan marks a
+  plugin that ships one as "Validated (configured)". The lint rules are unchanged and still run in CI.
+
 ## [0.5.0] — 2026-12-01 (first QGIS plugin repository release)
 
 Archived on Zenodo: version DOI [10.5281/zenodo.24721637](https://doi.org/10.5281/zenodo.24721637); all versions

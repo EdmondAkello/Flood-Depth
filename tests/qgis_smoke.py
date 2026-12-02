@@ -108,7 +108,8 @@ def _shell_checks(prov):
           texts[:3] == ["Quick Flood Depth…", "Flood Depth over Time…", "Prepare DEM…"] and texts[-1] == "User Guide",
           " | ".join(texts))
     acts = iface.toolbar.actions()
-    check("one toolbar button with a drop-down", len(acts) == 1 and acts[0].menu() is not None)
+    check("toolbar: the tools button with a drop-down and a User Guide button",
+          len(acts) == 2 and acts[0].menu() is not None and "Guide" in acts[1].text(), str([a.text() for a in acts]))
     check("plugin loads in under 1 s", dt < 1.0, f"{dt * 1000:.0f} ms")
     check("guide ships with the plugin", os.path.exists(os.path.join(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))), "help", "user-guide.html")))
@@ -127,7 +128,11 @@ def main(in_qgis=False):
     QgsApplication.processingRegistry().addProvider(prov)
     ids = sorted(a.id() for a in prov.algorithms())
     print("\n1. Provider")
-    check("10 algorithms registered", len(ids) == 10, ", ".join(ids))
+    check("11 algorithms registered (with the User guide)", len(ids) == 11 and "flooddepth:userguide" in ids,
+          ", ".join(ids))
+    os.environ["FLOODDEPTH_NO_BROWSER"] = "1"
+    rg = processing.run("flooddepth:userguide", {})
+    check("User guide in the toolbox opens the installed guide", rg["GUIDE"].endswith("user-guide.html"), rg["GUIDE"])
     for old in ("flooddepth:classify_inundation", "flooddepth:compute_flood_depth",
                 "flooddepth:compute_constant_stage_depth", "flooddepth:estimate_stage_dem_boundary"):
         check(f"0.3 id kept: {old}", old in ids)
