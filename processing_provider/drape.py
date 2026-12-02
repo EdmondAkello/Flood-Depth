@@ -89,6 +89,19 @@ def credit_for(layer):
     return layer.name()
 
 
+def stretch_for(layer):
+    """True for an image file (satellite bands: stretched 2-98 % together, so 8-bit Raw bands that QGIS
+    draws without a stretch are not dark); 'auto' for web maps, WMS and paletted rasters (kept as drawn
+    unless they come back dark)."""
+    try:
+        if layer.providerType() != "gdal":
+            return "auto"
+        from qgis.core import QgsPalettedRasterRenderer
+        return "auto" if isinstance(layer.renderer(), QgsPalettedRasterRenderer) else True
+    except Exception:  # noqa: BLE001 - cosmetic
+        return "auto"
+
+
 def prepare(alg, parameters, context):
     """Clone the drape layer in the main thread (call from prepareAlgorithm)."""
     alg._drape = None
@@ -192,6 +205,7 @@ def scene_extras(alg, parameters, context, feedback, run_dir):
         if done:
             out["drape_path"] = done
             out["drape_credit"] = alg._drape_credit
+            out["drape_stretch"] = stretch_for(layer)
             feedback.pushInfo(f"3D scene: basemap '{layer.name()}' draped ({alg._drape_credit}).")
         else:
             feedback.pushWarning("The basemap came back as one flat colour (no tiles: offline, rate-limited, or the "

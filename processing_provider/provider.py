@@ -18,6 +18,8 @@ from .alg_supervised import SupervisedWaterAlgorithm
 from .alg_surface import SurfaceFromExtentAlgorithm
 from .alg_depth import DepthFromSurfaceAlgorithm, DepthConstantLevelAlgorithm
 from .alg_compare import CompareExtentsAlgorithm
+from .alg_exposure import ExposureAlgorithm
+from .alg_kmz import KmzAlgorithm
 from .alg_prepare_dem import PrepareDemAlgorithm
 from .alg_scene3d import Scene3dAlgorithm
 from .alg_guide import UserGuideAlgorithm
@@ -29,7 +31,7 @@ class FloodDepthProvider(QgsProcessingProvider):
         for alg in (QuickFloodDepthAlgorithm(), FloodSeriesAlgorithm(), PrepareDemAlgorithm(),
                     ClassifyWaterAlgorithm(), SupervisedWaterAlgorithm(), SurfaceFromExtentAlgorithm(),
                     DepthFromSurfaceAlgorithm(), DepthConstantLevelAlgorithm(), CompareExtentsAlgorithm(),
-                    Scene3dAlgorithm(), UserGuideAlgorithm()):
+                    ExposureAlgorithm(), KmzAlgorithm(), Scene3dAlgorithm(), UserGuideAlgorithm()):
             self.addAlgorithm(alg)
 
     def id(self):

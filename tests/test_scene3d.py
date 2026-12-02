@@ -57,6 +57,13 @@ def main():
     k = mud_rgb[:, 0].astype(float) / 0x7a
     check("mud in the user's colour (shaded by elevation)",
           np.allclose(mud_rgb[:, 2], k * 0x30, atol=2) and k.max() <= 1.01, str(mud_rgb[0]))
+    stg = data.get("stage") or {}
+    zabs = stg.get("max", 0) + data["origin"][2]
+    check("rising-water range: lowest ground to 1 m above the mapped levels (P95)",
+          stg and abs(stg["min"] + data["origin"][2] - float(dem.min())) < 0.6
+          and abs(zabs - (float(np.nanpercentile(wse, 95)) + 1.0)) < 0.6 and stg["observed"] is not None,
+          f"{stg.get('min')} .. {stg.get('max')}")
+    check("rising water uses the depth classes", len(stg.get("classes", [])) == len(data["surfaces"][1]["style"]["classes"]))
     wd = S3.unpack(data["meshes"]["water"]["depth"])
     check("water depths carried for the click read-out", np.nanmax(wd) > 0.5 and np.nanmin(wd) >= 0)
     check("road drawn on the terrain", any(ln["name"] == "Road" for ln in data["lines"]))
@@ -111,4 +118,21 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+    print("\n9. Drape stretch")
+    from ..core.scene3d import stretch_bands
+    rng = np.random.default_rng(4)
+    raw = [rng.integers(10, 60, (40, 40)).astype("float32") for _ in range(3)]       # 8-bit Raw: reflectance x 255
+    out = stretch_bands(raw, True)
+    check("image file: 8-bit Raw bands stretched to the full range", min(o.max() for o in out) > 200)
+    m0 = [float(r.mean()) for r in raw]
+    m1 = [float(o.mean()) for o in out]
+    check("one stretch for all bands keeps the colour order", np.argsort(m0).tolist() == np.argsort(m1).tolist())
+    check("auto: a dark 8-bit image is stretched", stretch_bands(raw, "auto")[0].max() > 200)
+    web = [rng.integers(0, 256, (40, 40)).astype("float32") for _ in range(3)]
+    check("auto / False: a rendered basemap is kept as drawn",
+          all(np.array_equal(a, b) for a, b in zip(stretch_bands(web, "auto"), web))
+          and all(np.array_equal(a, b) for a, b in zip(stretch_bands(web, False), web)))
+    refl = [rng.uniform(0.01, 0.3, (40, 40)).astype("float32") for _ in range(3)]
+    check("reflectance 0-1 stretched in every mode", all(stretch_bands(refl, m)[0].max() > 200 for m in ("auto", False, True)))
     finish("test_scene3d")
