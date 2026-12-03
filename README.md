@@ -11,6 +11,8 @@
 
 FloodDepth turns a satellite image of a flood (or a flood-extent layer) and a DEM into a
 flood-depth map with uncertainty bands and a printable report, in one run, entirely inside QGIS.
+It also counts what the water reached, exports to Google Earth and Civil 3D, checks a run against
+high-water marks, and works out lake and reservoir levels, volumes and spill points.
 No external programs and no pip installs: it uses NumPy and the GDAL bindings that QGIS ships.
 
 **Install:** in QGIS, *Plugins › Manage and Install Plugins*, search **FloodDepth**
@@ -45,6 +47,18 @@ No external programs and no pip installs: it uses NumPy and the GDAL bindings th
 - **Handles national DEMs.** FABDEM, Copernicus GLO-30, ALOS, TanDEM-X, the **Google GEM 15 m DTM**
   or LiDAR, as one file or as tiles. Only the cells under the area are read.
 - **Several dates**: depth per date, the maximum observed depth and the dates each cell flooded.
+- **Counts what the water reached.** Buildings (e.g. Google Open Buildings, OSM), places and road
+  length by depth class, with low and high counts from the uncertainty band.
+- **Exports** to Google Earth (KMZ) and to Civil 3D or any CAD package (LandXML TIN surfaces and
+  feature lines, DXF).
+- **Checks itself against the ground**: bias, RMSE and P10–P90 coverage against high-water marks,
+  surveyed levels or reported depths.
+- **Lakes and reservoirs.** If the water stands at level L, where does it reach, how much does it
+  hold, where does it spill over, and what floods first? Dams and dykes at their crest level, an
+  optional bathymetry, and the level–area–volume curve. From extents mapped on several dates it
+  measures how a lake's level, area and volume changed, with a check against satellite altimetry.
+- **Reviews in 3D**: rising water that fills only the ground the water can reach, the dates or
+  levels of a lake on the slider, measuring, comments pinned in the scene, and saved views.
 
 ## Install
 
@@ -58,7 +72,7 @@ without it.
 
 | Place | What is there |
 |---|---|
-| **Raster › FloodDepth** | Quick Flood Depth, Flood Depth over Time, Prepare DEM, Export 3D Scene, Classify Water, Compare Flood Extents, **User Guide** |
+| **Raster › FloodDepth** | Quick Flood Depth, Flood Depth over Time, Prepare DEM, Export 3D Scene, Exposure, Lake and Reservoir Levels, Lake Level from Mapped Extents, Export to Civil 3D, Check Depths against Observed Marks, Export to Google Earth (KMZ), Classify Water, Compare Flood Extents, **User Guide** |
 | **Raster toolbar** | **FloodDepth** (a click opens Quick Flood Depth, the arrow lists the rest) and **FloodDepth User Guide** |
 | **Processing Toolbox › FloodDepth** | Every tool (batch mode, Graphical Modeler, `processing.run()`), and *Help › User guide (open)* |
 | **Help** button in each dialog | That tool's section of the user guide (installed with the plugin, works offline) |
@@ -106,6 +120,11 @@ The 0.3 algorithm ids are kept.
 loads into the map in a layer group per run. The map colours can be set in the dialog (depth ramp,
 permanent water, flood edge, doubtful cells, mud).
 
+The lake tools write `fill_level.tif` (the lowest water level that reaches each cell),
+`lake_levels.gpkg` (extents by level, spill points), `stage_area_volume.csv`, a report and a 3D
+scene; the date series writes `lake_series.csv` / `.gpkg`. Civil 3D exports are `*_civil3d.xml`
+(LandXML) and `*_civil3d.dxf`.
+
 ## Validation (summary)
 
 - **Classification.** All 446 hand-labelled chips of Sen1Floods11 (11 flood events), fully
@@ -125,6 +144,9 @@ Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks
   water lowers it. The evidence layer marks cells whose ground lies above the surface.
 - **Accuracy is bounded by the DEM.** 30 m DEMs smooth channels, so channel depths come out too
   shallow. On wide flat floodplains the edge method still underestimates by about 0.5–0.8 m.
+- **Lake levels are still water**: no inflow, evaporation or wind set-up, and a radar or
+  photogrammetric DEM shows a lake as a flat surface at its level on the day the DEM was made, so
+  volumes below that surface need a bathymetry.
 
 ## Documentation
 
