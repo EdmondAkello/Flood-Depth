@@ -203,7 +203,7 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
         inside, _ = LK.rasterize(grid, aoi_wkts, aoi_crs, fill=0.0)
         z[inside < 0.5] = np.nan
     edge = LK.edge_mask(z)
-    masks = []
+    masks, raw = [], []
     for i, (date, e) in enumerate(ext):
         prog(0.05 + 0.3 * i / len(ext), f"Water extent {date}")
         if e.get("mask"):
@@ -213,24 +213,37 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
         else:
             r_, _ = LK.rasterize(grid, e["wkts"], e.get("crs"), fill=0.0, all_touched=False)
             m = r_ > 0.5
+        raw.append(m)
         masks.append(m & np.isfinite(z))
     lake_area = grid.cell_area()
-    ref = masks[int(np.argmin([m.sum() for m in masks]))]
+    k_ref = int(np.argmin([m.sum() for m in raw]))
+    ref = masks[k_ref]
     dem_surface = dem_water_surface(z, ref)
     top = max_level
     if top is None:
         zs = [shoreline_level(z, m, edge_exclude=edge)[2] for m in masks if m.any()]
         top = (max(v for v in zs if math.isfinite(v)) + 5.0) if zs else float(np.nanpercentile(z, 75))
     prog(0.4, "Fill levels from the smallest extent")
-    W = LK.fill_level(z, ref, max_level=top)
+    seed = ref
+    if not seed.any():
+        ref_raw = raw[k_ref]
+        # a DEM that masks water as NoData (GEM-15 does): seed from the valid ground around the water
+        from .classify import dilate
+        for r in (1, 2, 4, 8, 16):
+            seed = dilate(ref_raw, r) & np.isfinite(z)
+            if seed.any():
+                notes.append(f"The DEM has no data under the smallest water extent (water masked as NoData); the "
+                             f"fill starts from the ground within {r} cell(s) of it.")
+                break
+    W = LK.fill_level(z, seed, max_level=top)
     curve = LK.Curve(W, z, lake_area)
     lo = float(np.nanmin(W))
     alt = read_altimetry(altimetry) if altimetry else []
     rows = []
-    for (date, _), m in zip(ext, masks):
+    for (date, _), m, mr in zip(ext, masks, raw):
         lvl, p10, p90, n = shoreline_level(z, m, edge_exclude=edge)
-        area = float(m.sum()) * lake_area
-        la = curve.level_at_area(area, lo, top)
+        area = float(mr.sum()) * lake_area                          # the mapped water, with or without DEM below it
+        la = curve.level_at_area(float(m.sum()) * lake_area, lo, top)   # matched on the DEM's own cells
         row = {"date": date, "area_km2": area / 1e6, "shore_level": lvl, "shore_p10": p10, "shore_p90": p90,
                "shore_n": n, "area_level": la,
                "volume_mcm": curve.volume(lvl) / 1e6 if math.isfinite(lvl) else float("nan"),

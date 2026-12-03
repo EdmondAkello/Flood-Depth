@@ -86,6 +86,18 @@ def main():
           i2["rows"][0]["at_dem_surface"] and not i2["rows"][1]["at_dem_surface"]
           and i2["altimetry_pairs"] == 1 and abs(i2["altimetry_offset_m"] - 0.5) < 0.07, str(i2.get("altimetry_offset_m")))
 
+    print("\n2c. A DEM with no data over the water (GEM-15 masks water bodies)")
+    zn = np.where(z < 101.5, np.nan, z)                     # no data below 101.5 m, under the January lake
+    dem3 = os.path.join(tmp, "dem_nodata.tif")
+    R.write_raster(dem3, zn.astype("float32"), g)
+    m3 = os.path.join(tmp, "2024-01-01_in_hole.tif")
+    R.write_raster(m3, np.where(z <= 101.0, 1, 0).astype("float32"), g, nodata=255, dtype="Byte")
+    i3 = LS.run_lake_series([dem3], [("2024-01-01", {"mask": m3}), ("2024-05-01", {"mask": mask})],
+                            os.path.join(tmp, "out3"))
+    check("the fill starts from the ground around the NoData water; the May level is still found",
+          abs(i3["rows"][1]["shore_level"] - 103) < 0.1 and any("no data under" in n for n in i3["notes"]),
+          f"{i3['rows'][1]['shore_level']:.3f}")
+
     print("\n3. Altimetry CSV forms")
     p = os.path.join(tmp, "h.csv")
     with open(p, "w") as f:
