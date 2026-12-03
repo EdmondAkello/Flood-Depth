@@ -8,7 +8,9 @@ numbered sections, indigo / teal / amber cards, tabular figures and an A4
 print layout with page numbers. No QGIS imports.
 """
 
+import datetime
 import html
+import os
 import re
 
 CSS = """
@@ -67,6 +69,7 @@ figcaption{font-size:12.5px;color:var(--muted);margin-top:8px}
 .ticks{position:relative;height:16px;font-size:11.5px;color:var(--muted)}
 .ticks span{position:absolute;transform:translateX(-50%);top:1px}.ticks span:first-child{transform:none}
 .ticks span.u{display:none}
+.pill{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:9px;background:#fde0dd;color:#a50f15;margin-left:4px}
 .sw{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px}
 .sw i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .path{color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
@@ -80,6 +83,7 @@ a{color:var(--indigo)}
 .print-hint{font-size:12px;color:var(--muted);border:1px dashed var(--line);border-radius:6px;padding:6px 10px;margin:14px 0 0}
 .foot{margin:34px 32px 0;padding-top:10px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
 .printonly{display:none}
+.twocol{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:8px 20px}
 @media print{
   html{background:#fff}
   body{font-size:9.6pt;margin:0;max-width:none;padding:0;box-shadow:none;border-radius:0}
@@ -159,3 +163,26 @@ def number_sections(body, toc_min=4):
         i = body.find("<section")
         body = body[:i] + toc + body[i:] if i >= 0 else toc + body
     return body
+
+
+def plugin_version():
+    """The plugin version from metadata.txt (no QGIS needed)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "metadata.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("version="):
+                    return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def finish(parts, note=""):
+    """Close a report page built as a list of HTML parts that opened <main>: number the sections (with a
+    contents box when there are four or more) and add the footer with the version and date."""
+    s = re.sub(r"<span class='no'>\d+</span>", "", "".join(parts))
+    i = s.find("<main")
+    j = s.find(">", i) + 1 if i >= 0 else 0
+    return (s[:j] + number_sections(s[j:]) + "</main>"
+            + foot(plugin_version(), datetime.date.today().strftime("%d %B %Y"), note) + "</body></html>")

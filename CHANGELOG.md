@@ -4,7 +4,44 @@ All notable changes to FloodDepth are recorded here.
 
 ## [Unreleased]
 
-### Added
+### Added (0.7 features)
+- **Lake and reservoir levels** (Processing > FloodDepth > Water levels, and the Raster menu): from a DEM and a water
+  body, the fill level of every cell (the lowest water level that reaches it over the ground), extents, areas and
+  volumes at chosen levels, the level-area-volume curve, spill levels and sills toward other water bodies or out of
+  the area, barriers (dams, dykes, embankments) burnt in at their crest level, an optional bathymetry for volumes,
+  the level at which each building, road or place first floods, and the level after an added volume or at a
+  mapped area. Outputs: `fill_level.tif`, `depth_top.tif`, `lake_levels.gpkg`, `stage_area_volume.csv`, an HTML
+  report and a 3D scene.
+- **Lake level from mapped extents (dates)**: level, area and volume change of a lake from extents mapped on
+  several dates (polygons with a date field or dated masks), with the shoreline level and its P10-P90, the
+  area-matched level, flags for dates at the DEM's own water surface or with inconsistent levels, and an optional
+  comparison with satellite altimetry (Copernicus C3S lake water level netCDF, or a CSV such as DAHITI or
+  Hydroweb). Outputs: `lake_series.csv`, `.gpkg`, `.json`, an HTML report and a 3D scene.
+- **Export to Civil 3D (LandXML, DXF)**: adaptive TINs of the ground and the water surface (or the highest lake
+  level), flood edges or shorelines as feature lines, water-surface contours and spill labels; DXF R12 on `FD-*`
+  layers. The TIN builder is the one of the LandXML Road & Terrain GIS Tools plugin.
+- **Check depths against observed marks**: bias, MAE, RMSE and the share of marks inside the run's P10-P90 against
+  high-water marks, surveyed levels or reported depths; each mark is matched to the nearest flooded cell within a
+  search radius; HTML table.
+- **3D viewer** from the LandXML Road & Terrain GIS Tools plugin: measure, comments pinned in the scene (exported
+  and merged between copies), saved views, foldable panels; FloodDepth's drape, rising water and credits kept.
+- **Connected rising water**: the level fills only ground the water can reach from the mapped water or the water
+  body (on by default). **Named levels** on the slider: a lake run's levels and spill, or a series' dates, with
+  previous / next and Play stepping through them.
+- **P90 shell** in the 3D scene: the ground the water would cover with the depth at its P90, faint, off at start.
+- **Algal blooms**: water is grown from the mapped water into connected cells with MNDWI > 0 and SWIR1
+  reflectance < 0.04, where NDWI calls bloom-covered water land. Sen1Floods11 pooled CSI 0.759 with and without
+  the rule; the report notes the share it adds.
+
+### Changed (0.7)
+- Report maps at print resolution: up to 1,800 px, small frames supersampled to about 2,000 px, JPEG quality 92;
+  lake and series maps draw their shorelines at the fine resolution.
+- Exposure, lake, lake series and marks reports: numbered sections, a contents box from four sections, footer with
+  the version and date. Series charts on absolute level axes with round ticks and year-month dates.
+- User guide: sections 19-22 for the new tools; worked examples and the technical reference are now 23-30; the
+  Nyando tables, recipes and exposure counts refreshed from the current code (67.4 km², 1,910 buildings).
+
+### Added (0.6 features)
 - **Exposure: buildings, roads and places by depth** (Processing > FloodDepth > Impact, and the Raster menu):
   counts buildings (polygons or points, e.g. Google Open Buildings, OSM) and places, and measures road length,
   in each depth class (0.5 / 1 / 2 m by default) of a run. With the run's uncertainty rasters (found next to

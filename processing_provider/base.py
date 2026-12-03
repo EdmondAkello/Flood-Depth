@@ -21,7 +21,9 @@ GUIDE_SECTIONS = {"quickflooddepth": "quick", "flooddepthseries": "series", "pre
                   "classify_inundation": "steps", "supervisedwater": "steps", "estimate_stage_dem_boundary": "steps",
                   "compute_flood_depth": "steps", "compute_constant_stage_depth": "steps",
                   "compareextents": "compare", "scene3d": "scene3d",
-                  "exposure": "exposure", "kmz": "kmz"}
+                  "exposure": "exposure", "kmz": "kmz",
+                  "lakelevels": "lake", "lakeseries": "lakeseries",
+                  "civil3d": "civil3d", "checkmarks": "marks"}
 
 
 def _number_type(kind):

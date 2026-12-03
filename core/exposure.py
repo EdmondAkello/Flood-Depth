@@ -561,10 +561,9 @@ def write_report(path, res, title="Flood exposure", facts=None, top=25):
     for k, v in res["surfaces"].items():
         h.append(f"<tr><th>{html.escape(k)}</th><td class='path'>{html.escape(str(v))}</td></tr>")
     h.append(f"<tr><th>Flooded when depth above</th><td>{res['min_depth']:g} m</td></tr></table></section>")
-    h.append("</main><div class='foot'>FloodDepth exposure summary. Depths are estimates from imagery and a DEM; "
-             "check them against local knowledge before use.</div></body></html>")
+    page = ST.finish(h, "Depths are estimates from imagery and a DEM; check them against local knowledge before use.")
     with open(path, "w", encoding="utf-8") as f:
-        f.write("".join(h))
+        f.write(page)
     return path
 
 

@@ -134,7 +134,7 @@ def main(in_qgis=False):
     QgsApplication.processingRegistry().addProvider(prov)
     ids = sorted(a.id() for a in prov.algorithms())
     print("\n1. Provider")
-    check("13 algorithms registered (with the User guide)", len(ids) == 13 and "flooddepth:userguide" in ids,
+    check("17 algorithms registered (with the User guide)", len(ids) == 17 and "flooddepth:userguide" in ids,
           ", ".join(ids))
     os.environ["FLOODDEPTH_NO_BROWSER"] = "1"
     rg = processing.run("flooddepth:userguide", {})
@@ -315,9 +315,11 @@ def main(in_qgis=False):
     try:
         from qgis.PyQt.QtCore import QMetaType
         ftype = QMetaType.Type.QString
+        dtype = QMetaType.Type.Double
     except (ImportError, AttributeError):
         from qgis.PyQt.QtCore import QVariant
         ftype = QVariant.String
+        dtype = QVariant.Double
     pl = QgsVectorLayer("Point?crs=" + QgsRasterLayer(dem, "d").crs().authid(), "places", "memory")
     pl.dataProvider().addAttributes([QgsField("name", ftype)])
     pl.updateFields()
@@ -384,6 +386,67 @@ def main(in_qgis=False):
     kml = _zf.ZipFile(rk["OUTPUT"]).read("doc.kml").decode("utf-8")
     check("KMZ has depth classes, flood edge and the place", "Depth classes" in kml and "Flood edge" in kml
           and "Health centre" in kml)
+
+    print("\n10e. Lakes and reservoirs, Civil 3D, observed marks")
+    za, gza, _ = _read(dem)
+    crs_id = QgsRasterLayer(dem, "d").crs().authid()
+    rr_, cc_ = np.unravel_index(int(np.nanargmin(za)), za.shape)
+    sp = QgsVectorLayer("Point?crs=" + crs_id, "seed", "memory")
+    fs_ = QgsFeature()
+    fs_.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(gza[0] + gza[1] * (cc_ + 0.5), gza[3] + gza[5] * (rr_ + 0.5))))
+    sp.dataProvider().addFeatures([fs_])
+    zmin = float(np.nanmin(za))
+    lake_dir = os.path.join(tmp, "lake")
+    rl = processing.run("flooddepth:lakelevels", {"DEM": dem, "SEED": sp, "LEVELS": f"{zmin + 0.5:.2f}, {zmin + 1.5:.2f}",
+                                                  "PLACES": pl, "OUT_DIR": lake_dir})
+    for f in ("fill_level.tif", "lake_levels.gpkg", "stage_area_volume.csv", "lake_report.html", "scene3d.html"):
+        check(f"lake levels: writes {f}", os.path.exists(os.path.join(lake_dir, f)))
+    with open(rl["REPORT"], encoding="utf-8") as fh:
+        check("lake report closes with the versioned footer", "Prepared with FloodDepth" in fh.read())
+    with open(os.path.join(lake_dir, "scene3d.html"), encoding="utf-8") as fh:
+        check("lake scene lists the levels on the slider", '"stops_title":"Levels"' in fh.read())
+    ex_ = QgsVectorLayer(os.path.join(lake_dir, "lake_levels.gpkg") + "|layername=extents", "ext", "ogr")
+    dl = QgsVectorLayer("Polygon?crs=" + ex_.crs().authid(), "dated", "memory")
+    dl.dataProvider().addAttributes([QgsField("date", ftype)])
+    dl.updateFields()
+    dfeat = []
+    for f_ in sorted(ex_.getFeatures(), key=lambda q: q["level"]):
+        q = QgsFeature(dl.fields())
+        q.setGeometry(f_.geometry())
+        q.setAttribute("date", "2020-01-01" if not dfeat else "2024-01-01")
+        dfeat.append(q)
+    dl.dataProvider().addFeatures(dfeat)
+    del ex_
+    rs = processing.run("flooddepth:lakeseries", {"DEM": dem, "EXTENTS": dl, "DATE_FIELD": "date",
+                                                  "OUT_DIR": os.path.join(tmp, "lake_series")})
+    import csv as _csv
+    with open(rs["CSV"], encoding="utf-8") as fh:
+        rows_ = list(_csv.DictReader(fh))
+    check("lake series: two dates, the level rises about 1 m",
+          len(rows_) == 2 and 0.6 < float(rows_[1]["shore_level"]) - float(rows_[0]["shore_level"]) < 1.4,
+          ", ".join(f"{q['date']} {float(q['shore_level']):.2f}" for q in rows_))
+    check("lake series: 3D scene with the dates", os.path.exists(os.path.join(tmp, "lake_series", "scene3d.html")))
+    for run_dir, name in ((out, "flood"), (lake_dir, "lake")):
+        rc = processing.run("flooddepth:civil3d", {"RUN": run_dir, "DXF_TIN": False})
+        ok = rc["LANDXML"] and os.path.exists(rc["LANDXML"]) and rc["DXF"] and os.path.exists(rc["DXF"])
+        with open(rc["LANDXML"], encoding="utf-8") as fh:
+            xml = fh.read()
+        check(f"Civil 3D export of a {name} run: LandXML surfaces and DXF", ok and "<Surface " in xml)
+    dq2, gq2, _ = _read(r["DEPTH"])
+    wr2, wc2 = np.nonzero(np.nan_to_num(dq2, nan=0.0) > 0.2)
+    ml = QgsVectorLayer("Point?crs=" + crs_id, "marks", "memory")
+    ml.dataProvider().addAttributes([QgsField("obs_depth", dtype)])
+    ml.updateFields()
+    mfeat = []
+    for k in np.linspace(0, wr2.size - 1, 5).astype(int):
+        q = QgsFeature(ml.fields())
+        q.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(gq2[0] + gq2[1] * (wc2[k] + 0.5), gq2[3] + gq2[5] * (wr2[k] + 0.5))))
+        q.setAttribute("obs_depth", float(dq2[wr2[k], wc2[k]]) + 0.1)
+        mfeat.append(q)
+    ml.dataProvider().addFeatures(mfeat)
+    rm = processing.run("flooddepth:checkmarks", {"RUN": out, "MARKS": ml, "DEPTH_FIELD": "obs_depth",
+                                                  "REPORT": os.path.join(tmp, "marks.html")})
+    check("observed marks: bias -0.1 m recovered", abs(rm["BIAS"] + 0.1) < 0.01, f"{rm['BIAS']:+.3f} m")
 
     print("\n11. Plugin shell: Raster menu, toolbar button, unload")
     _shell_checks(prov)

@@ -60,31 +60,55 @@ def _union_grid(grids):
     return R.Grid(cols, rows, (x0, cx, 0.0, y0, 0.0, cy), g0.wkt)
 
 
-def _line_svg(dates, series, unit, title, w=560, h=190):
-    """Small SVG line chart: series = [(label, values, lows, highs, colour)]."""
+def _line_svg(dates, series, unit, title, w=560, h=190, floor=False):
+    """Small SVG line chart: series = [(label, values, lows, highs, colour)]. `floor`: the axis starts
+    just below the lowest value (levels) instead of at zero (areas, volumes)."""
     n = len(dates)
     vals = [v for _, vs, lo, hi, _ in series for v in list(vs) + list(lo or []) + list(hi or [])
             if v is not None and np.isfinite(v)]
     if not vals or n == 0:
         return ""
-    vmax = max(vals) * 1.1 or 1.0
+    if floor:
+        pad = 0.08 * (max(vals) - min(vals)) or 0.5
+        vmin, vmax = min(vals) - pad, max(vals) + pad
+    else:
+        vmin, vmax = min(0.0, min(vals)), (max(vals) * 1.05) or 1.0
+    raw = (vmax - vmin) / 4.0                         # round-number ticks
+    mag = 10.0 ** math.floor(math.log10(raw)) if raw > 0 else 1.0
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    vmin = math.floor(vmin / step + 1e-9) * step
+    nt = max(1, int(math.ceil((vmax - vmin) / step - 1e-9)))
+    vmax = vmin + nt * step
     L, Rm, T, B = 52, 30, 22, 34
     pw, ph = w - L - Rm, h - T - B
     import datetime as _dt
     days = [_dt.date.fromisoformat(d).toordinal() for d in dates]
     span = float(days[-1] - days[0]) or 1.0
     X = (lambda i: L + (pw * (days[i] - days[0]) / span if n > 1 else pw / 2))   # spaced by time
-    Y = (lambda v: T + ph * (1 - v / vmax))
+    Y = (lambda v: T + ph * (1 - (v - vmin) / (vmax - vmin)))
     p = [f"<svg viewBox='0 0 {w} {h}' width='100%' style='max-width:{w}px' role='img' "
          f"aria-label='{html.escape(title)}'><text x='{L}' y='14' class='ax' font-weight='600'>"
          f"{html.escape(title)}</text>"]
-    for k in range(5):
-        v = vmax * k / 4
+    nd = max(0, -int(math.floor(math.log10(step) + 1e-9)))       # decimals the tick step needs
+    if step < 10 and abs(step / 10 ** math.floor(math.log10(step)) - 2.5) < 1e-9:
+        nd += 1
+    for k in range(nt + 1):
+        v = vmin + step * k
         p.append(f"<line x1='{L}' x2='{w - Rm}' y1='{Y(v):.1f}' y2='{Y(v):.1f}' stroke='currentColor' "
                  "stroke-opacity='.12'/>"
-                 f"<text x='{L - 6}' y='{Y(v) + 4:.1f}' text-anchor='end' class='ax'>{v:,.3g}</text>")
-    for i, d in enumerate(dates):
-        p.append(f"<text x='{X(i):.1f}' y='{h - 12}' text-anchor='middle' class='ax'>{html.escape(d[5:])}</text>")
+                 f"<text x='{L - 6}' y='{Y(v) + 4:.1f}' text-anchor='end' class='ax'>{v:,.{nd}f}</text>")
+    many_years = len({d[:4] for d in dates}) > 1
+    gap = 52 if many_years else 40
+    keep = []
+    for i in range(n):                   # year and month over several years; no overlapping labels
+        if keep and X(i) - X(keep[-1]) < gap:
+            if i == n - 1:
+                keep[-1] = i             # the last date wins over its neighbour
+            continue
+        keep.append(i)
+    for i in keep:
+        p.append(f"<text x='{X(i):.1f}' y='{h - 12}' text-anchor='middle' class='ax'>"
+                 f"{html.escape(dates[i][:7] if many_years else dates[i][5:])}</text>")
     for lab, vs, lo, hi, col in series:
         if lo and hi:
             for i in range(n):

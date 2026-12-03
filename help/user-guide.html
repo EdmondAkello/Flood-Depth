@@ -105,9 +105,9 @@ table{font-size:8.3pt}th,td{padding:1mm 1.6mm}tr,figure,.note,.tip,.warn,.recipe
 <tr><td>QGIS</td><td>3.44 to 4.x (Qt 5 and Qt 6 builds)</td></tr>
 <tr><td>DOI</td><td>10.5281/zenodo.24721636 (Zenodo, all versions)</td></tr>
 <tr><td>Cite as</td><td>Akello, E. (2026). <i>FloodDepth: flood extent, depth and uncertainty from satellite imagery and a
-DEM in QGIS</i> (version 0.5.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721637</td></tr>
+DEM in QGIS</i> (version 0.7.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721637</td></tr>
 <tr><td>Licence</td><td>GNU General Public License v3 or later</td></tr>
-<tr><td>Edition</td><td>December 2026 (version 0.5.0)</td></tr>
+<tr><td>Edition</td><td>December 2026 (version 0.7.0)</td></tr>
 </table>
 </div>
 <p class="data">Cover: the Nyando floods on the Kano plains, 5 May 2024 - flood depth from FloodDepth (blue, darker is
@@ -134,12 +134,14 @@ plugin, or by QGIS from the plugin's outputs.</p>
 <a href="#prepare">12 · Prepare DEM</a><a href="#series">13 · Flood depth over time</a>
 <a href="#steps">14 · Step-by-step tools</a><a href="#compare">15 · Compare flood extents</a>
 <a href="#scene3d">16 · Export 3D scene</a><a href="#exposure">17 · Exposure: buildings, roads, places</a>
-<a href="#kmz">18 · Export to Google Earth (KMZ)</a>
+<a href="#kmz">18 · Export to Google Earth (KMZ)</a><a href="#civil3d">19 · Export to Civil 3D (LandXML, DXF)</a>
+<a href="#marks">20 · Check depths against observed marks</a><a href="#lake">21 · Lake and reservoir levels</a>
+<a href="#lakeseries">22 · Lake level from mapped extents</a>
 <div class="p">Part E — Worked examples</div>
-<a href="#nyando">19 · Nyando, Kano plains (standing flood)</a><a href="#maimahiu">20 · Mai Mahiu (flash flood, mud and debris)</a>
+<a href="#nyando">23 · Nyando, Kano plains (standing flood)</a><a href="#maimahiu">24 · Mai Mahiu (flash flood, mud and debris)</a>
 <div class="p">Part F — Technical reference</div>
-<a href="#method">21 · Method</a><a href="#validation">22 · Validation</a><a href="#limits">23 · Known limitations</a>
-<a href="#speed">24 · Speed and memory</a><a href="#qc">25 · Quality-control checklist</a><a href="#trouble">26 · Troubleshooting</a>
+<a href="#method">25 · Method</a><a href="#validation">26 · Validation</a><a href="#limits">27 · Known limitations</a>
+<a href="#speed">28 · Speed and memory</a><a href="#qc">29 · Quality-control checklist</a><a href="#trouble">30 · Troubleshooting</a>
 <div class="p">Appendices</div>
 <a href="#params">A · Parameter reference</a><a href="#fields">B · Output values and fields</a><a href="#refs">C · References</a>
 </div></nav>
@@ -275,7 +277,7 @@ NoData.</li>
 <li>At Nyando and Mai Mahiu GEM sits about 3 m above FABDEM (2.8–3.2 m). A uniform offset does not change depths,
 because the water surface comes from the same DEM.</li>
 <li>In the depth benchmark its error was close to ALOS's and TanDEM-X's at 30 m; its value is the 15 m cell (narrow
-channels, embankments), at four times the cells per area (section 22).</li>
+channels, embankments), at four times the cells per area (section 26).</li>
 </ul>
 <div class="note"><b>Why there is no depression filling</b>Hydrology tools (QEHT) fill sinks so water can drain.
 FloodDepth must not: filling raises the ground exactly where flood water stands, and the depth is the water surface
@@ -367,7 +369,12 @@ terrain draped with the post-event image.</figcaption></figure>
 <li><b>Vertical exaggeration</b>: chosen from the relief (up to 8× on flat plains); change it with the slider.</li>
 <li><b>Click</b> the water or the mud to read the position, the level and the depth.</li>
 <li><b>Views</b> (south-west, south-east, from above, plan), <b>Save PNG</b> and an <b>A3 sheet</b> with title, legend
-and north arrow.</li>
+and north arrow; your own views can be saved and named.</li>
+<li><b>Upper bound (P90) water</b>: a faint lavender shell over the ground the water would cover if the depth were at its
+P90 - where the flood may also have reached. Off when the scene opens; tick it under <i>Layers</i>.</li>
+<li><b>Measure</b> distances and heights, and <b>Comment</b>: pin a note on a spot in the scene. Comments and saved views
+stay in the browser and can be exported as a file and opened by a colleague, so a scene can be reviewed without
+QGIS.</li>
 </ul>
 <p>The terrain is block-averaged so the file stays light (600 000 vertices per surface by default; Nyando at 60 m
 cells: 4.2 MB; Mai Mahiu at 31 m: 1.1 MB). Switch the scene off in the dialog, or rebuild it with other layers and
@@ -393,15 +400,20 @@ to share with "Contains modified Copernicus Sentinel data".</p>
 <p><b>3D scene: places to label</b> takes a point layer - towns, schools, hospitals, gauges, bridges - and shows each
 point inside the scene as a pin with its name (the chosen field, or the first text field).</p>
 <h3>Rising water</h3>
-<p>Under <i>Rising water</i> in the panel, <b>Constant water level</b> lays one horizontal water surface over the terrain
-and colours it by depth (the level minus the ground) with the run's depth colours. Drag the slider, type a level, or press
+<p>Under <i>Rising water</i> in the panel, <b>Water level</b> lays a horizontal water surface over the terrain and
+colours it by depth (the level minus the ground) with the run's depth colours. Drag the slider, type a level, or press
 <b>Play</b> to sweep from the lowest ground upwards; the panel reads the level, the area below it and the deepest point.
 The slider runs from the lowest ground to 1 m above the 95th percentile of the mapped water levels; a typed level outside
-that range extends it. The mapped flood water is hidden while the sweep is on and comes back when it is switched off.</p>
-<p class="note">A constant level is a what-if view, not a flood model: every hollow below the level fills, connected to
-the river or not, and the water surface of a real flood slopes downstream. Use it to see which ground lies within a metre
-or two of the mapped flood, how a higher flood would spread over a flat plain, or where embankments and roads would
-overtop first.</p>
+that range extends it. The mapped flood water is hidden while the level is on and comes back when it is switched off.</p>
+<p><b>Only ground connected to the water</b> (on by default) fills only the ground the water can reach from the mapped
+flood or the water body over the terrain, as a lake or a backed-up river spreads: a hollow behind an embankment stays
+dry until the water tops the embankment. Switched off, every hollow below the level fills.</p>
+<p>Scenes from <i>Lake and reservoir levels</i> and <i>Lake level from mapped extents</i> also list <b>named levels</b> -
+the levels asked for and the spill levels, or the dates of the series - with previous / next buttons; <b>Play</b> then
+steps through them, a date or a level every second or so.</p>
+<p class="note">A constant level is a what-if view, not a flood model: the water surface of a real river flood slopes
+downstream. Use it to see which ground lies within a metre or two of the mapped flood, how a higher flood or a rising lake
+would spread, or where embankments and roads would overtop first.</p>
 <figure><img src="figures/scene3d_rising.jpg" alt="Rising water at Nyando"><figcaption><b>Figure 4.</b> Rising water in
 the Nyando scene at 1,138.5 m: the lake margin and the low plain next to the Winam Gulf fill first. The mapped flood edge
 (dark lines) and the doubtful cells (pink) lie above this level.</figcaption></figure>
@@ -429,14 +441,14 @@ writing this guide; the numbers and figure 6 are the results.</p>
 Dissolve (<code>native:dissolve</code>)</div>
 <p>Reclassify <code>depth.tif</code> with the rows 0–0.5 → 1, 0.5–1 → 2, 1–2 → 3, 2–1000 → 4 (range boundaries
 <i>min &lt; value ≤ max</i>), polygonize to a field <code>class</code>, dissolve by <code>class</code>. Nyando:
-66.6 km² at 0–0.5 m, 2.1 km² at 0.5–1 m, 1.3 km² at 1–2 m and 1.4 km² deeper.</p></div>
+63.4 km² at 0–0.5 m, 2.1 km² at 0.5–1 m, 0.9 km² at 1–2 m and 1.0 km² deeper.</p></div>
 <figure><img src="figures/case_nyando_classes.jpg" alt="Depth classes as polygons"><figcaption><b>Figure 6.</b>
 Depth classes as a dissolved polygon layer.</figcaption></figure>
 <div class="recipe"><h4>Depth per flood polygon</h4>
 <div class="alg">Zonal statistics (<code>native:zonalstatisticsfb</code>)</div>
 <p>Input <code>flood_extent</code>, raster <code>depth.tif</code>, statistics mean, minimum and maximum: each polygon gets
 <code>d_mean</code>, <code>d_min</code>, <code>d_max</code>. The flood polygons are valid geometries, so zonal statistics,
-clip and dissolve accept them as they are. At Nyando the largest polygon (23.5 km²) has a mean depth of 0.12 m.</p></div>
+clip and dissolve accept them as they are. At Nyando the largest polygon (23.4 km²) has a mean depth of 0.13 m.</p></div>
 <div class="recipe"><h4>Buildings, roads or plots affected</h4>
 <div class="alg">Zonal statistics (polygons) · Sample raster values (<code>native:rastersampling</code>, points) ·
 Extract by location (<code>native:extractbylocation</code>)</div>
@@ -561,9 +573,9 @@ get <code>fd_len_m</code>, <code>fd_fl_m</code> (flooded length) and its low, hi
 An HTML summary in the report style gives the counts by class, a chart and the deepest named places.</p>
 <figure class="half"><img src="figures/dialog_exposure.jpg" alt="Exposure dialog"><figcaption><b>Figure 9.</b>
 Exposure: buildings, roads and places by depth.</figcaption></figure>
-<p><b>Nyando.</b> The 505,757 Open Buildings footprints (confidence 0.7 or more) in the Nyando area take 25 s. With the
-version 0.6.0 run (65.7 km² flooded), 1,810 buildings stand on flooded cells, 1,760 of them under 0.5 m. The low and high
-cases give 59 and 5,556, and the expected count is 4,063. The range is wide because the water is shallow (interior median
+<p><b>Nyando.</b> The 505,757 Open Buildings footprints (confidence 0.7 or more) in the Nyando area take 18 s. With the
+version 0.7.0 run (67.4 km² flooded), 1,910 buildings stand on flooded cells, 1,860 of them under 0.5 m. The low and high
+cases give 62 and 5,657, and the expected count is 4,191. The range is wide because the water is shallow (interior median
 0.06 m): a DEM error of 1.5 m decides whether a cell under a homestead is wet. Quote the count with its range.</p>
 <figure><img src="figures/exposure_nyando.jpg" alt="Exposure summary, Nyando"><figcaption><b>Figure 10.</b> The
 exposure summary for Nyando: buildings by depth class, with the low- and high-case counts in orange.</figcaption></figure>
@@ -583,11 +595,112 @@ depth, P10–P90 and the flood probability.</li>
 <p>The Nyando KMZ is 486 kB and takes under a second. Written next to <code>depth.tif</code> as <code>flood.kmz</code>
 unless another file is chosen.</p>
 
+<h2 id="civil3d"><span class="no">19</span>Export to Civil 3D (LandXML, DXF)</h2>
+<p>Turns a finished run into surfaces and lines that Civil 3D, 12d, Carlson or any CAD package reads. Give the run folder:
+a Quick flood depth folder (it has <code>run.json</code>) or a Lake and reservoir levels folder (<code>lake.json</code>);
+the tool tells them apart.</p>
+<ul>
+<li><b>LandXML</b> (<code>flood_civil3d.xml</code> or <code>lake_civil3d.xml</code>): TIN surfaces - the ground, and the
+water surface (flood runs) or the highest level held (lake runs) - plus the flood edge or the shoreline of each level as
+feature lines. Coordinates are northing-first, as the LandXML schema asks; import with <i>Insert › LandXML</i> and the
+surfaces and feature lines come in at their elevations.</li>
+<li><b>DXF</b> (R12, opens everywhere): 3D polylines on <code>FD-FLOOD-EDGE</code>, <code>FD-WSE-CONTOUR</code> (water
+surface contours at the chosen interval) or <code>FD-SHORE-*</code> (one layer per level), spill labels on
+<code>FD-SPILL</code>, and, if ticked, the TINs as 3DFACEs on <code>FD-TIN-GROUND</code> and <code>FD-TIN-WATER</code>.</li>
+</ul>
+<p>The TINs are adaptive: flat ground gets few large triangles and relief many small ones, within the <b>TIN
+tolerance</b> (0.1 m by default) and the <b>most triangles per surface</b> (300,000). The ground is cut to the water plus
+a margin (<b>ground around the water</b>, 200 m) so the files stay workable. The Nyando run gives a 16 MB LandXML and a
+53 MB DXF in about 7 s; leave the 3DFACEs out of the DXF when only the lines are needed.</p>
+<p class="note">The surfaces are the DEM and FloodDepth's estimate, not a survey. Use them to place a design in its flood
+context, check freeboard at a glance or carry the lake levels into a reservoir layout; check them against survey before
+setting design levels.</p>
+
+<h2 id="marks"><span class="no">20</span>Check depths against observed marks</h2>
+<p>Compares a run with what was seen on the ground: high-water marks on walls and trees, surveyed flood levels, gauge
+readings, or depths reported by residents. Give the run folder, a point layer of the marks, and a field with the observed
+<b>water level</b> (m, on the DEM's vertical datum) or the observed <b>depth</b> (m), or both.</p>
+<p>A mark on a wall or a tree at the edge of the flood often sits on a DEM cell the run left dry, so each mark is matched to
+the nearest flooded cell within the <b>search radius</b> (60 m by default; the report gives the offset). Marks with no
+flooded cell within the radius are counted and flagged: the run missed the water there. The report gives:</p>
+<ul>
+<li><b>Bias</b> (run minus observed), <b>MAE</b> and <b>RMSE</b> in metres;</li>
+<li>the share of marks whose observed depth lies <b>inside the run's P10–P90</b>. About 80 % is expected when the
+uncertainty band is right; far less means the band is too narrow (raise the DEM error), far more that it is wider than
+it needs to be;</li>
+<li>a table of every mark with the observed and run levels and depths.</li>
+</ul>
+<p class="note">Levels must be on the DEM's datum: most global DEMs are on EGM2008 or EGM96, a GNSS survey gives ellipsoidal
+heights unless converted, and a local datum can differ by metres. A constant bias across all marks usually points to a
+datum shift, not to the run.</p>
+
+<h2 id="lake"><span class="no">21</span>Lake and reservoir levels</h2>
+<p>A still-water tool for lakes, reservoirs and backed-up rivers: <i>if the water stands at level L, where does it reach,
+how much does it hold, and what floods first?</i> It needs a DEM and the water body (a polygon, a line or a point in the
+water); no rainfall, flows or roughness.</p>
+<h3>How it works</h3>
+<p>From the water body the tool computes, for every cell, the <b>fill level</b>: the lowest water level at which the
+water reaches that cell over the ground (a priority-flood from the water body). A hollow behind a ridge fills only when
+the water tops the ridge. From that one raster come the extent at any level (cells with fill level ≤ L), the
+<b>level–area–volume curve</b>, the <b>spill levels</b> to other water bodies, and the level at which each building, road
+or place first gets wet.</p>
+<h3>Inputs</h3>
+<ul>
+<li><b>Water levels</b>: a list (<code>1000.5, 1001, 1002</code>) or a range (<code>1000:1004:0.5</code>). Each level
+gets an extent polygon, an area and a volume.</li>
+<li><b>Start (present) level</b>: the level the volumes are counted from; empty takes the water body's own ground.</li>
+<li><b>Barriers</b>: dams, dykes and embankments as lines or polygons, burnt into the DEM at their <b>crest level</b>
+(a field, one level for all, or empty for a wall nothing overtops). Model an embankment in the LandXML Road &amp; Terrain
+tools, export the designed terrain as a GeoTIFF, and give it here as the DEM to see the reservoir behind it.</li>
+<li><b>Spill targets</b>: other lakes, valleys or places. The tool finds the level at which the water first reaches each
+one and the sill where it crosses; <b>also find where the water spills out of the area</b> gives the lowest overflow of
+the area of interest.</li>
+<li><b>Lake bed</b>: a bathymetry raster (bed levels, or depths below a reference level) replaces the DEM's flat water
+surface for depths and volumes. Without one, volumes count only the water above the DEM's surface (see below).</li>
+<li><b>Buildings, roads, places</b>: each gets the level at which it first floods; roads also the flooded length at each
+level.</li>
+<li><b>Level after adding this volume</b> and <b>level at this water area</b> answer the reverse questions: how high will
+the lake stand after a given inflow, or at the area mapped on an image.</li>
+</ul>
+<h3>Outputs</h3>
+<p><code>fill_level.tif</code> (the fill level, the basis of everything else), <code>depth_top.tif</code> (depth at the
+highest level held), <code>lake_levels.gpkg</code> (extents by level and spill points), <code>stage_area_volume.csv</code>
+(the curve), <code>lake_report.html</code> and <code>scene3d.html</code>. In the 3D scene the rising-water slider fills
+only the ground connected to the water, and the levels and the spill are listed as named levels (section 8).</p>
+<p class="note">Levels past the first spill are flagged in the table: the water then runs into the target and the two
+bodies act as one; the volume to the spill is taken just below the sill. A DEM made from radar or photogrammetry shows a
+lake as a flat surface at its level on the acquisition date: the volume below that surface is unknown without a
+bathymetry, and levels below it cannot be resolved.</p>
+
+<h2 id="lakeseries"><span class="no">22</span>Lake level from mapped extents</h2>
+<p>The forensic companion of the previous tool: from water extents mapped on several dates (polygons with a date field,
+or water masks with the date in the file name - <i>Classify water</i> outputs work) it measures how the lake's
+<b>level, area and volume</b> changed, using the DEM as the level gauge.</p>
+<ul>
+<li><b>Shoreline level</b>: the median ground level along the mapped waterline (the midpoint between each water cell
+on the edge and its dry neighbour), with its P10–P90. Shoreline cells against the edge of the area or the DEM are left
+out.</li>
+<li><b>Area-matched level</b>: the level at which the DEM's level–area curve gives the mapped area. When the two levels
+differ by more than 1 m the date is flagged: missed water under vegetation or floating plants, or a DEM that predates a
+change of the shore.</li>
+<li><b>Volume change</b> since the first date, from the DEM's curve.</li>
+<li><b>Altimetry</b> (optional): lake levels from satellite altimetry - the Copernicus C3S lake water level netCDF, or a
+CSV of date and level such as a DAHITI or Hydroweb download - are matched to each date within 10 days. The median
+difference (altimetry minus the DEM level) is reported; it measures the datum offset and the DEM's bias at the shore.</li>
+</ul>
+<p>Dates whose shoreline lies at the DEM's own flat lake surface are flagged and left out of the altimetry offset: the
+DEM cannot show a level below the one it was made at. The 3D scene lists the dates as named levels; <b>Play</b> steps
+through them.</p>
+<p class="note">The level is as good as the DEM along the shore and the mapped waterline. On gentle shores a few
+decimetres of DEM error move the waterline far, and the level is well defined; on steep shores the waterline barely moves
+and the DEM's error dominates. Where an algal bloom covers the lake, NDWI can miss the water: the classifier grows the
+water into connected cells that stay dark in SWIR1 (section 25).</p>
+
 <h1 class="part"><span class="num">Part E</span>Worked examples</h1>
 <p class="part-intro">Two real events, run with Quick flood depth at default settings (20-member ensemble). They show
 behaviour, not accuracy: there are no independent depth measurements for either event.</p>
 
-<h2 id="nyando"><span class="no">19</span>Nyando, Kano plains (standing flood)</h2>
+<h2 id="nyando"><span class="no">23</span>Nyando, Kano plains (standing flood)</h2>
 <p>In early May 2024 the Nyando River flooded the Kano plains and the Ahero and West Kano rice schemes, next to the Winam
 Gulf of Lake Victoria. The Sentinel-2 overpass of 5 May caught the water standing.</p>
 <table>
@@ -601,23 +714,23 @@ data-mask band, recognised automatically)</td></tr>
 <table>
 <thead><tr><th>Result</th><th>FABDEM 30 m</th><th>GEM 15 m</th></tr></thead>
 <tbody>
-<tr><td class="k">Index, threshold (eta)</td><td colspan="2">NDWI + confident MNDWI, −0.239 (0.75, good); cloud 10 %</td></tr>
-<tr><td class="k">Flooded area (P10–P90)</td><td class="n">71.4 km² (62.9–125.1)</td><td class="n">67.5 km² (55.0–101.9)</td></tr>
-<tr><td class="k">Mean depth, all / interior</td><td class="n">0.17 / 0.18 m</td><td class="n">0.32 / 0.39 m</td></tr>
-<tr><td class="k">Interior median, P90</td><td class="n">0.06, 0.38 m</td><td class="n">0.17, 1.04 m</td></tr>
-<tr><td class="k">Volume</td><td class="n">12.4 Mm³</td><td class="n">21.6 Mm³</td></tr>
-<tr><td class="k">Method error (cross-validation)</td><td class="n">0.07 m</td><td class="n">0.42 m</td></tr>
-<tr><td class="k">Evidence</td><td>observed water 50.7 km², steep 0.5 km², doubtful 20.3 km²</td><td>observed water 42.2 km²,
-steep 3.0 km², doubtful 22.3 km²</td></tr>
-<tr><td class="k">Run time (2 cores)</td><td class="n">27 s</td><td class="n">36 s</td></tr>
+<tr><td class="k">Index, threshold (eta)</td><td colspan="2">NDWI + confident MNDWI, −0.214 (0.72, good); cloud 10 %</td></tr>
+<tr><td class="k">Flooded area (P10–P90)</td><td class="n">67.4 km² (63.2–88.9)</td><td class="n">63.6 km² (55.8–72.9)</td></tr>
+<tr><td class="k">Mean depth, all / interior</td><td class="n">0.15 / 0.17 m</td><td class="n">0.33 / 0.40 m</td></tr>
+<tr><td class="k">Interior median, P90</td><td class="n">0.06, 0.37 m</td><td class="n">0.18, 1.08 m</td></tr>
+<tr><td class="k">Volume</td><td class="n">10.3 Mm³</td><td class="n">21.1 Mm³</td></tr>
+<tr><td class="k">Method error (cross-validation)</td><td class="n">0.06 m</td><td class="n">0.41 m</td></tr>
+<tr><td class="k">Evidence</td><td>observed water 48.2 km², steep 0.3 km², doubtful 18.8 km²</td><td>observed water 40.1 km²,
+steep 2.8 km², doubtful 20.7 km²</td></tr>
+<tr><td class="k">Run time (2 cores)</td><td class="n">34 s</td><td class="n">56 s</td></tr>
 </tbody></table>
 <p><b>Reading it.</b> Most of the mapped water is a shallow sheet over the rice schemes and the fringes of the plain;
 the coherent bodies along the Nyando reach and the south-west plain are 0.5–1.5 m deep. About 28 % of the flood cells
 are <i>doubtful</i>: mapped as water, but their ground lies above the estimated surface. Most are wet paddies and crops
 classed as water; the report shows them in pink, and the interior statistics exclude the edge ring. The 15 m GEM DTM
-resolves the drains and embankments of the schemes, so it finds deeper water in the channels (P90 1.04 m against
-0.38 m) and a larger method error. The extreme maximum on GEM (33.7 m) is a single DEM pit; check such cells before
-quoting a maximum. Given the benchmark (section 22), depths on this flat plain are more likely low than high.</p>
+resolves the drains and embankments of the schemes, so it finds deeper water in the channels (P90 1.08 m against
+0.37 m) and a larger method error. The extreme maximum on GEM (33.7 m) is a single DEM pit; check such cells before
+quoting a maximum. Given the benchmark (section 26), depths on this flat plain are more likely low than high.</p>
 <p><b>Against Copernicus GFM.</b> The Copernicus Emergency Management Service's Global Flood Monitoring (GFM) maps flood
 water automatically from every Sentinel-1 scene and is free on the EODC STAC catalogue. Its 6 May 2024 scene shows only
 6.6 km² of flood here and leaves out about 1,140 km² (45 % of the area) where radar cannot see flooding: vegetation,
@@ -628,7 +741,7 @@ pre-event image from before the rains, or use WorldCover for permanent water.</p
 <figure><img src="figures/scene3d_nyando.jpg" alt="3D scene Nyando"><figcaption><b>Figure 11.</b> Nyando in 3D: the
 flood water coloured by depth on the plains, with the Winam Gulf at the lower left (vertical exaggeration 8×).</figcaption></figure>
 
-<h2 id="maimahiu"><span class="no">20</span>Mai Mahiu (flash flood, mud and debris)</h2>
+<h2 id="maimahiu"><span class="no">24</span>Mai Mahiu (flash flood, mud and debris)</h2>
 <p>On 29 April 2024 a flash flood broke through a blocked railway culvert above Mai Mahiu and swept a debris flow down
 the valley through the settlement. By the next clear image (12 May) the water had gone; what remained was a path of mud,
 debris and scour. The post-event image shows almost no water, and water mode refuses it with that reason.</p>
@@ -668,7 +781,7 @@ of the water that passed, along the debris path.</figcaption></figure>
 
 <h1 class="part"><span class="num">Part F</span>Technical reference</h1>
 
-<h2 id="method"><span class="no">21</span>Method</h2>
+<h2 id="method"><span class="no">25</span>Method</h2>
 <h3>Water classification</h3>
 <p>NDWI (green, NIR) marks water; MNDWI (green, SWIR1) adds only its confident part (above max(threshold, 0.3)), which
 catches turbid water without the wet-soil over-mapping of MNDWI alone. The threshold is an edge-based Otsu (Donchyts et
@@ -677,6 +790,9 @@ threshold outside the physically usual range is refused. Pixels brighter in SWIR
 (reflectance above 0.15: dry soil, roofs, haze, thin cloud) are left out of the threshold and the water - this stopped
 cloud edges being mapped as water in a dry scene and cut false alarms on Sen1Floods11 from 16 % to 9 %. When the
 threshold is uncertain (eta below 0.65), cloud shadow within 1.5 km of cloud must have NDWI above 0 to count as water.
+An algal bloom turns a lake green and NDWI negative; the water is then grown from the mapped water into connected cells
+with MNDWI above 0 and SWIR1 reflectance below 0.04 (water absorbs SWIR, vegetation and soil do not). The rule leaves the
+Sen1Floods11 benchmark unchanged (CSI 0.759 with and without it) and the report notes the share it adds.
 Small patches are removed and clouds masked from the blue band, or from an SCL / cloud-mask file when given. In flood-trace mode the index is the NDVI change between the two dates.</p>
 <h3>Water surface and depth</h3>
 <p>The waterline is the flood cells next to valid dry ground; edges against NoData, cloud or permanent water are not used.
@@ -692,24 +808,24 @@ run in parallel threads with independent random streams, so the result does not 
 evidence layer classes each flood cell (appendix B).</p>
 <p>Full detail and the reasoning behind each choice: <code>DOCUMENTATION.md</code> in the repository.</p>
 
-<h2 id="validation"><span class="no">22</span>Validation</h2>
+<h2 id="validation"><span class="no">26</span>Validation</h2>
 <ul>
 <li><b>Classification</b>: all 446 hand-labelled chips of Sen1Floods11 (Bonafilia et al. 2020; 11 flood events), fully
 automatic: Sentinel-2 CSI 0.76 (F1 0.86; hit rate 0.82, false alarms 9 %), Sentinel-1 VV CSI 0.45. A dry scene (Mai
 Mahiu, 12 May 2024, no standing water) maps 0.06 km² of ponds, where version 0.4.1 mapped 1.4 km² of cloud edge.</li>
 <li><b>Depth</b>: known water surfaces imposed on FABDEM, ALOS, TanDEM-X and GLO-30 + HAND at Nyando and Mai Mahiu. The
 P10–P90 band covers about 77–95 % of the true depths for valley-type floods; on wide flat floodplains the method still
-underestimates (section 23).</li>
+underestimates (section 27).</li>
 <li><b>GEM 15 m DTM</b> (truth on FABDEM, depth on each DEM at 30 m): mean absolute error 1.2–1.4 m at Nyando and
 3.8–5.6 m in the Mai Mahiu valley, close to ALOS and TanDEM-X, with the smallest bias of the three at Mai Mahiu.</li>
-<li><b>Copernicus GFM, Nyando 6 May 2024</b>: an independent Sentinel-1 flood map (section 19). 86 % of GFM's
+<li><b>Copernicus GFM, Nyando 6 May 2024</b>: an independent Sentinel-1 flood map (section 23). 86 % of GFM's
 6.6 km² of flood lies inside FloodDepth's water (flood or permanent); FloodDepth maps much more, largely shallow water in
 vegetation and crops, which GFM excludes over 45 % of the area. It did not support changing the classifier.</li>
 <li><b>Software</b>: 14 test suites without QGIS and a QGIS test that runs every tool through Processing, on QGIS 3.44
 and 4.2, on every change.</li>
 </ul>
 
-<h2 id="limits"><span class="no">23</span>Known limitations</h2>
+<h2 id="limits"><span class="no">27</span>Known limitations</h2>
 <ul>
 <li><b>Not a hydraulic model</b>: no flow, velocity, timing, backwater or structures.</li>
 <li><b>The extent drives everything.</b> Wet soil, crops, shadow or flooded vegetation classed as water raise the surface;
@@ -722,7 +838,7 @@ drainage, where the water surface follows the drainage across a broad plain.</li
 describes the ground.</li>
 </ul>
 
-<h2 id="speed"><span class="no">24</span>Speed and memory</h2>
+<h2 id="speed"><span class="no">28</span>Speed and memory</h2>
 <ul>
 <li><b>Area of interest</b>: the image is read only around it (the area plus half its size each side, for a stable
 threshold). Nyando with a 30 % × 30 % area: 37 s → 14 s.</li>
@@ -733,7 +849,7 @@ parallel on all but one CPU core (<code>FLOODDEPTH_THREADS</code> sets the numbe
 above half the free memory, a stop with advice above 90 %. A larger cell size or an area of interest lowers it.</li>
 </ul>
 
-<h2 id="qc"><span class="no">25</span>Quality-control checklist</h2>
+<h2 id="qc"><span class="no">29</span>Quality-control checklist</h2>
 <ol>
 <li>Read <i>Check these</i> in the report.</li>
 <li>Compare the water mask with the image: is the extent water, or wet soil, crops, shadow or cloud?</li>
@@ -747,7 +863,7 @@ not counted as permanent?</li>
 <li>Look at the 3D scene: does the water surface sit sensibly in the valley?</li>
 </ol>
 
-<h2 id="trouble"><span class="no">26</span>Troubleshooting</h2>
+<h2 id="trouble"><span class="no">30</span>Troubleshooting</h2>
 <table>
 <thead><tr><th>Message</th><th>What to do</th></tr></thead>
 <tbody>

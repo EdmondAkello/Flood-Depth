@@ -73,6 +73,15 @@ def _block_nanmean(a, step):
         return np.where(n > 0, s / np.maximum(n, 1), np.nan)
 
 
+def _block_nanmin(a, step):
+    rows, cols = a.shape
+    br, bc = -(-rows // step), -(-cols // step)
+    pad = np.full((br * step, bc * step), np.inf, dtype="float64")
+    pad[:rows, :cols] = np.where(np.isfinite(a), a, np.inf)
+    m = pad.reshape(br, step, bc, step).min(axis=(1, 3))
+    return np.where(np.isfinite(m), m, np.nan)
+
+
 def _block_frac(mask, step):
     return _block_nanmean(np.where(np.isfinite(mask.astype("float64")), mask.astype("float64"), np.nan), step)
 
@@ -258,6 +267,22 @@ def _points(points, grid_wkt):
     return out
 
 
+def fill_template(title, data, review=None):
+    """The viewer page with the scene and the review notes in it. Each placeholder is filled exactly once,
+    in its own script tag, so the viewer's own code (which mentions them) is left alone."""
+    with open(TEMPLATE, encoding="utf-8") as f:
+        template = f.read()
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    notes = json.dumps(review or {"version": 1, "comments": [], "views": []}, ensure_ascii=False,
+                       separators=(",", ":")).replace("<", "\\u003c")
+    holder = '<script id="review-data" type="application/json">__REVIEW__</script>'
+    scene_holder = '<script id="scene-data" type="application/json">__SCENE__</script>'
+    head, rest = template.split(scene_holder, 1)
+    middle, tail = rest.split(holder, 1)
+    return (head.replace("__TITLE__", html.escape(title), 1) + scene_holder.replace("__SCENE__", payload)
+            + middle + holder.replace("__REVIEW__", notes) + tail)
+
+
 def stage_range(terrain_z, water_levels, origin_z, cell, stops):
     """Slider range for the rising-water sweep (a constant level over the terrain mesh): from the
     lowest terrain to 1 m above the 95th percentile of the mapped water levels (a few upland water
@@ -282,12 +307,17 @@ def stage_range(terrain_z, water_levels, origin_z, cell, stops):
 def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, backdrop=None, style=None,
                 extent_wkts=None, extent_crs=None, lines=None, title="Flood depth - 3D scene",
                 max_vertices=MAX_VERTICES, vertical_exaggeration=None, drape_path=None, drape_credit=None,
-                points=None, drape_stretch="auto"):
+                points=None, drape_stretch="auto", review=None, stage_fill=None, stage_seed=None,
+                stage_limits=None, water_name=None, stage_stops=None, stops_title=None, upper_depth=None,
+                upper_name=None):
     """Write the 3D scene HTML. `lines`: [(name, kind, wkts, crs_wkt, '#rrggbb')] drawn on the
     terrain (connectivity features, area of interest). `drape_path`: a georeferenced RGB image
     (e.g. a basemap rendered by QGIS) draped as a texture at its own resolution, with
     `drape_credit` shown in the corner. `points`: [(wkts, crs_wkt, labels, '#rrggbb')] - places
-    (towns, schools, hospitals) shown as labelled pins. Returns a dict with what was written."""
+    (towns, schools, hospitals) shown as labelled pins. `stage_stops`: [(label, level)] - named levels
+    (a lake series' dates, a lake run's levels) the viewer steps through. `upper_depth`: the P90 depth,
+    drawn as a faint shell over the ground where the upper bound floods. Returns a dict with what was
+    written."""
     st = RP.MapStyle.from_dict(style)
     flood = np.asarray(flood, bool)
     if not flood.any():
@@ -372,6 +402,16 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
         if len(m_xyz) else np.zeros(0)
     m_rgb = np.clip(np.array(st.mud, float)[None, :] * shade[:, None], 0, 255).astype("uint8")
 
+    u_xyz = u_faces = None
+    if upper_depth is not None:
+        ud = np.asarray(upper_depth, "float64")[win]
+        u_ok = np.where(np.isfinite(ud) & (ud > 0.02), 1.0, 0.0)
+        u_keep = (_block_frac(u_ok > 0, step) >= 0.5) & np.isfinite(z)
+        u_z = z + np.nan_to_num(_block_nanmean(np.where(ud > 0.02, ud, np.nan), step), nan=0.0)
+        u_xyz, u_faces, _ = grid_mesh(np.where(u_keep, u_z, np.nan), u_keep, x0, y0, cell)
+        if not len(u_faces):
+            u_xyz = u_faces = None
+
     allz = np.concatenate([t_xyz[:, 2], w_xyz[:, 2]]) if len(w_xyz) else t_xyz[:, 2]
     origin = np.array([float(t_xyz[:, 0].mean()), float(t_xyz[:, 1].mean()), float(np.nanmin(allz))])
     lo, hi = np.nanpercentile(t_xyz[:, 2], [5, 95])
@@ -390,7 +430,7 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
     surfaces = [
         {"id": "terrain", "name": "Terrain", "role": "existing", "mesh": "terrain", "style": None,
          "opacity": 1.0, "lift": 0.0},
-        {"id": "water", "name": "Flood water (by depth)", "role": "water", "mesh": "water",
+        {"id": "water", "name": water_name or "Flood water (by depth)", "role": "water", "mesh": "water",
          "style": {"attribute": "depth", "unit": "m", "classes": _classes(stops)}, "opacity": 0.9,
          "lift": 0.03, "depth_label": "Depth"},
     ]
@@ -412,6 +452,18 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
         meshes["mud"] = {"positions": _pack(rel(m_xyz), "<f4"), "colors": _pack(m_rgb, "u1"),
                          "indices": _pack(m_faces.ravel(), "<u4", delta=True),
                          "depth": _pack(m_depth.astype("float32"), "<f4")}
+
+    if u_faces is not None:
+        hx = "#{:02x}{:02x}{:02x}".format
+        col = (158, 154, 200)      # lavender: apart from the depth ramp's blues
+        surfaces.append({"id": "upper", "name": upper_name or "Upper bound (P90) water", "role": "upper",
+                         "mesh": "upper", "style": {"attribute": "", "unit": "",
+                                                    "classes": [{"low": None, "high": None, "color": hx(*col),
+                                                                 "label": "Water if the depth is at its P90"}]},
+                         "opacity": 0.35, "lift": 0.02, "visible": False})
+        meshes["upper"] = {"positions": _pack(rel(u_xyz), "<f4"),
+                           "colors": _pack(np.tile(np.array(col, "uint8"), (len(u_xyz), 1)), "u1"),
+                           "indices": _pack(u_faces.ravel(), "<u4", delta=True), "depth": None}
 
     def on_terrain(xy, lift=0.0):
         rr_ = np.clip(((y0 - xy[:, 1]) / cell).astype(int), 0, z.shape[0] - 1)
@@ -485,6 +537,27 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
             "surfaces": surfaces, "meshes": meshes, "lines": out_lines, "labels": labels, "views": views}
     stage = stage_range(t_xyz[:, 2], ws[w_keep] if w_keep.any() else None, origin[2], cell, stops)
     if stage is not None:
+        if stage_limits is not None:
+            lo_, hi_, at_ = stage_limits
+            stage["min"], stage["max"] = round(lo_ - origin[2], 3), round(hi_ - origin[2], 3)
+            stage["observed"] = None if at_ is None else round(at_ - origin[2], 3)
+            stage["observed_label"] = "run's highest level"
+        try:
+            fill = stage_fill
+            if fill is None:
+                from .lake import fill_level
+                seeds = flood if stage_seed is None else np.asarray(stage_seed, bool)
+                fill = fill_level(np.asarray(dem, "float64"), seeds, max_level=stage["max"] + origin[2] + 0.5)
+            fc = _block_nanmin(np.asarray(fill, "float64")[win], step)
+            fv = fc[np.isfinite(z)] - origin[2]
+            meshes["terrain"]["fill"] = _pack(np.where(np.isfinite(fv), fv, 1e9).astype("float32"), "<f4")
+            stage["connected"] = True
+        except Exception:  # noqa: BLE001 - without fill levels the slider is a constant level everywhere
+            stage["connected"] = False
+        if stage_stops:
+            stage["stops"] = [{"label": str(lab), "level": round(float(v) - origin[2], 3)}
+                              for lab, v in stage_stops if v is not None and math.isfinite(float(v))]
+            stage["stops_title"] = stops_title or "Named levels"
         data["stage"] = stage
     if tex is not None:
         data["ground_mode"] = "basemap"
@@ -494,14 +567,11 @@ def write_scene(path, grid, dem, flood, wse, depth, evidence=None, other=None, b
         data["drape"] = {"image": _jpeg_data_url(tex), "box": [float(lo_[0]), float(lo_[1]), float(hi_[0]), float(hi_[1])],
                          "credit": drape_credit or "", "pixels": [int(tex.shape[1]), int(tex.shape[0])],
                          "cell_m": round(float(tex_grid.cell_x), 2)}
-    with open(TEMPLATE, encoding="utf-8") as f:
-        template = f.read()
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    text = template.replace("__TITLE__", html.escape(title)).replace("__SCENE__", payload)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+        f.write(fill_template(title, data, review))
     return {"path": str(path), "step": step, "cell_m": cell, "terrain_triangles": int(len(t_faces)),
-            "water_triangles": int(len(w_faces)), "mud_triangles": int(len(m_faces)), "drape": drape, "vertical_exaggeration": ve,
+            "water_triangles": int(len(w_faces)), "mud_triangles": int(len(m_faces)),
+            "upper_triangles": 0 if u_faces is None else int(len(u_faces)), "drape": drape, "vertical_exaggeration": ve,
             "lines": len(out_lines), "places": len(pois[:MAX_POIS]),
             "drape_texture": data.get("drape", {}).get("pixels"), "drape_cell_m": data.get("drape", {}).get("cell_m"),
             "size_mb": round(os.path.getsize(path) / 1e6, 2)}
@@ -571,8 +641,86 @@ def scene_from_folder(out_dir, path=None, max_vertices=MAX_VERTICES, style=None,
         lay = ds.GetLayerByName("flood_extent")
         ext = [f.GetGeometryRef().ExportToWkt() for f in lay] if lay is not None else []
         ds = None
+    up = None
+    if outs.get("p90") and os.path.exists(outs["p90"]):
+        up, _ = R.read_on_grid(outs["p90"], grid, 1, "near")
     return write_scene(path or os.path.join(out_dir, "scene3d.html"), grid, dem, flood, wse, depth, evidence=evid,
                        other=other, backdrop=bd, style=style or o.get("map_style"), extent_wkts=ext,
                        extent_crs=grid.wkt, lines=extra_lines, title=f"Flood depth - {os.path.basename(out_dir)}",
                        max_vertices=max_vertices, vertical_exaggeration=vertical_exaggeration,
-                       drape_path=drape_path, drape_credit=drape_credit, points=points, drape_stretch=drape_stretch)
+                       drape_path=drape_path, drape_credit=drape_credit, points=points, drape_stretch=drape_stretch,
+                       upper_depth=up)
+
+
+def scene_from_lake(out_dir, path=None, max_vertices=MAX_VERTICES, vertical_exaggeration=None, drape_path=None,
+                    drape_credit=None, drape_stretch="auto"):
+    """The 3D scene of a Lake and reservoir levels run: terrain, the water at the highest level, the
+    spill points as pins, and the level slider filling connected ground from the fill levels."""
+    from . import dem as DM
+    with open(os.path.join(out_dir, "lake.json"), encoding="utf-8") as f:
+        info = json.load(f)
+    outs = info["outputs"]
+    W, grid, _ = R.read_band(outs["fill_level"], 1)
+    W = W.astype("float64")
+    src, _ = DM.dem_source(info["dem"])
+    dem, _ = R.read_on_grid(src, grid, 1, "bilinear", zero_nodata_auto=True)
+    dem = dem.astype("float64")
+    levels = [r["level"] for r in info.get("levels", [])]
+    top = max(levels) if levels else info["max_level"]
+    flood = np.isfinite(W) & (W <= top)
+    if "depth_top" in outs and os.path.exists(outs["depth_top"]):
+        depth, _, _ = R.read_band(outs["depth_top"], 1)
+        depth = depth.astype("float64")
+    else:
+        depth = np.where(flood, top - dem, np.nan)
+    wse = np.where(flood, top, np.nan)
+    pts = []
+    sp = [s for s in info.get("spill", []) if s.get("x") is not None]
+    if sp:
+        pts.append(([f"POINT({s['x']} {s['y']})" for s in sp], grid.wkt,
+                    [f"Spill to {s['target']}: {s['level']:.2f} m" for s in sp], "#d7301f"))
+    return write_scene(path or os.path.join(out_dir, "scene3d.html"), grid, dem, flood, wse, depth,
+                       title=f"Lake and reservoir levels - {os.path.basename(os.path.normpath(out_dir))}",
+                       max_vertices=max_vertices, vertical_exaggeration=vertical_exaggeration, drape_path=drape_path,
+                       drape_credit=drape_credit, drape_stretch=drape_stretch, points=pts or None, stage_fill=W,
+                       stage_limits=(min(info["start_level"], float(np.nanmin(W))), info["max_level"], top),
+                       water_name=f"Water at {top:g} m (by depth)", stage_stops=_lake_stops(info), stops_title="Levels")
+
+
+def _lake_stops(info):
+    stops = [(f"{r['level']:g} m" + (" (past the spill)" if r.get("above_spill") else ""), r["level"])
+             for r in info.get("levels", [])]
+    for s_ in info.get("spill", []):
+        if s_.get("level") is not None:
+            stops.append((f"Spill to {s_['target']}", s_["level"]))
+    return sorted(stops, key=lambda t: t[1])
+
+
+def scene_from_series(out_dir, path=None, max_vertices=MAX_VERTICES, vertical_exaggeration=None, drape_path=None,
+                      drape_credit=None, drape_stretch="auto"):
+    """The 3D scene of a Lake level from mapped extents run: terrain, the water at the latest date, and
+    the level slider with the dates as stops (each date shows the lake at its shoreline level)."""
+    from . import dem as DM
+    with open(os.path.join(out_dir, "lake_series.json"), encoding="utf-8") as f:
+        info = json.load(f)
+    W, grid, _ = R.read_band(info["outputs"]["fill_level"], 1)
+    W = W.astype("float64")
+    src, _ = DM.dem_source(info["dem"])
+    dem, _ = R.read_on_grid(src, grid, 1, "bilinear", zero_nodata_auto=True)
+    dem = dem.astype("float64")
+    rows = [r for r in info["rows"] if r.get("shore_level") is not None and math.isfinite(r["shore_level"])]
+    if not rows:
+        raise ValueError("No date has a shoreline level: nothing to show in 3D.")
+    last = rows[-1]["shore_level"]
+    flood = np.isfinite(W) & (W <= last)
+    depth = np.where(flood, last - dem, np.nan)
+    depth[depth <= 0] = np.nan
+    flood &= np.isfinite(depth)
+    lo = min(r["shore_level"] for r in rows)
+    hi = max(r["shore_level"] for r in rows)
+    return write_scene(path or os.path.join(out_dir, "scene3d.html"), grid, dem, flood, np.where(flood, last, np.nan),
+                       depth, title=f"Lake level from mapped extents - {info.get('title', '')}".rstrip(" -"),
+                       max_vertices=max_vertices, vertical_exaggeration=vertical_exaggeration, drape_path=drape_path,
+                       drape_credit=drape_credit, drape_stretch=drape_stretch, stage_fill=W,
+                       stage_limits=(lo - 2.0, hi + 3.0, last), water_name=f"Water on {rows[-1]['date']} (by depth)",
+                       stage_stops=[(r["date"], r["shore_level"]) for r in rows], stops_title="Dates")

@@ -247,6 +247,9 @@ def bright_cloud(scene, grid, threshold, notes):
         return np.isfinite(blue) & (blue * scale > threshold)
 
 
+BLOOM_GROW = True      # grow water into connected dark-SWIR, MNDWI > 0 cells (algal blooms; see dark_swir_water)
+BLOOM_SWIR_MAX = 0.04  # SWIR1 reflectance of bloom water (bloom water about 0.03, land about 0.18). Sen1Floods11
+#                        pooled CSI 0.7586 with the rule, 0.7587 without (0.05: 0.7578)
 SWIR_WATER_MAX = 0.15   # SWIR1 reflectance above which a pixel is not open water (calibrated, see below)
 USE_SWIR_GUARD = True
 SHADOW_REACH_M = 1500.0   # cloud shadows fall within this distance of their cloud (cloud tops up to ~2 km, sun > 45 deg)
@@ -283,6 +286,32 @@ def bright_not_water(scene, grid, notes):
     scale = S.reflectance_scale(scene.dtype.get("swir1"), scene_p99(scene, float(np.percentile(fin, 99))))
     with np.errstate(invalid="ignore"):
         return np.isfinite(sw) & (sw * scale > SWIR_WATER_MAX)
+
+
+def dark_swir_water(scene, grid, notes, md, water, valid, exclude=None):
+    """Cells added to the water by growing it into connected dark-SWIR cells.
+
+    Algal blooms (soda lakes, eutrophic reservoirs) and floating
+    scum raise NIR above green, so NDWI calls the water land, while SWIR1 stays
+    as dark as water (reflectance < BLOOM_SWIR_MAX; vegetation and soil > 0.1).
+    Cells with MNDWI > 0 and that dark SWIR1 join the water only where they
+    connect to water already mapped, so dark terrain or cloud shadow away from
+    water is not taken in."""
+    if not BLOOM_GROW or scene.kind != "bands" or "swir1" not in scene.sources or not water.any():
+        return None
+    sw = read_role(scene, "swir1", grid, notes)
+    fin = sw[np.isfinite(sw)]
+    if fin.size == 0:
+        return None
+    scale = S.reflectance_scale(scene.dtype.get("swir1"), scene_p99(scene, float(np.percentile(fin, 99))))
+    with np.errstate(invalid="ignore"):
+        cand = valid & (md > 0) & (sw * scale < BLOOM_SWIR_MAX) & ~water
+    if exclude is not None:
+        cand &= ~exclude
+    if not cand.any():
+        return None
+    grown, _, _ = C.keep_connected(cand | water, water)
+    return grown & cand
 
 
 def cloud_from_masks(scene, grid, notes):
@@ -453,6 +482,16 @@ def classify_image(paths, overrides=None, index="auto", threshold=None, method="
         with np.errstate(invalid="ignore"):
             confident = valid & (md > tm)
         water = (water & valid) | confident
+        bloom = dark_swir_water(scene, grid, notes, md, water, valid,
+                                exclude=near_cloud(cloud, grid) if cloud is not None else None)
+        if bloom is not None and bloom.any():
+            water |= bloom
+            confident = confident | bloom
+            info["bloom_added_share"] = float(bloom.sum() / max(1, valid.sum()))
+            if info["bloom_added_share"] > 0.002:
+                notes.append(f"{100 * info['bloom_added_share']:.2f} % of the image was added as water that NDWI "
+                             "calls land but MNDWI and a dark SWIR1 show as water, connected to mapped water "
+                             "(algal bloom or floating scum).")
         info["mndwi_threshold"] = float(tm)
         info["mndwi_added_share"] = float((confident & ~water_ndwi_only(idx, t["threshold"])).sum() / max(1, valid.sum()))
     shadow = None
