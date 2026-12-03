@@ -1,4 +1,4 @@
-# FloodDepth 0.5.0 — technical documentation
+# FloodDepth 0.7.0 — technical documentation
 
 This document describes what FloodDepth computes, every decision it takes
 automatically, the uncertainty model, how it was validated, and where it
