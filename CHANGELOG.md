@@ -2,9 +2,11 @@
 
 All notable changes to FloodDepth are recorded here.
 
-## [Unreleased]
+## [0.7.0] — 2026-12-03
 
-### Added (0.7 features)
+The 0.6 and 0.7 features in one release.
+
+### Added
 - **Lake and reservoir levels** (Processing > FloodDepth > Water levels, and the Raster menu): from a DEM and a water
   body, the fill level of every cell (the lowest water level that reaches it over the ground), extents, areas and
   volumes at chosen levels, the level-area-volume curve, spill levels and sills toward other water bodies or out of
@@ -33,7 +35,7 @@ All notable changes to FloodDepth are recorded here.
   reflectance < 0.04, where NDWI calls bloom-covered water land. Sen1Floods11 pooled CSI 0.759 with and without
   the rule; the report notes the share it adds.
 
-### Changed (0.7)
+### Changed
 - Report maps at print resolution: up to 1,800 px, small frames supersampled to about 2,000 px, JPEG quality 92;
   lake and series maps draw their shorelines at the fine resolution.
 - Exposure, lake, lake series and marks reports: numbered sections, a contents box from four sections, footer with
@@ -41,7 +43,7 @@ All notable changes to FloodDepth are recorded here.
 - User guide: sections 19-22 for the new tools; worked examples and the technical reference are now 23-30; the
   Nyando tables, recipes and exposure counts refreshed from the current code (67.4 km², 1,910 buildings).
 
-### Added (0.6 features)
+### Added (developed as 0.6)
 - **Exposure: buildings, roads and places by depth** (Processing > FloodDepth > Impact, and the Raster menu):
   counts buildings (polygons or points, e.g. Google Open Buildings, OSM) and places, and measures road length,
   in each depth class (0.5 / 1 / 2 m by default) of a run. With the run's uncertainty rasters (found next to
