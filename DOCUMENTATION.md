@@ -164,6 +164,14 @@ Both counts are reported. Connected components are labelled with
 **Supervised (tool 1b).** For RGB, drone and aerial images: a standardised
 two-class nearest-centroid model from water and non-water training polygons.
 
+**Algal blooms.** A bloom or floating scum raises NIR above green, so NDWI
+calls the water land while SWIR1 stays as dark as water. After the threshold,
+water is grown from the mapped water into connected cells with MNDWI > 0 and
+SWIR1 reflectance < 0.04 (`BLOOM_SWIR_MAX`; vegetation and soil are above
+0.1), away from cloud. On Sen1Floods11 the pooled CSI is 0.7586 with the rule
+and 0.7587 without (0.7578 with 0.05), so it costs nothing where there is no
+bloom. The share it adds is reported, with a note above 0.2 %.
+
 **Mask values.** 1 flood water, 2 permanent water, 0 dry, 255 NoData.
 
 ## 4. Permanent water, cloud and connectivity
@@ -371,7 +379,65 @@ The 3D viewer's **rising water** draws one horizontal level over the terrain
 mesh in its own shader, coloured by level minus ground and discarded where the
 ground is above it (a constant-stage "bathtub", like *Depth from a constant
 level*). The slider spans the lowest ground to 1 m above the 95th percentile of
-the mapped water levels.
+the mapped water levels. With **connected** levels (the default) each terrain
+vertex also carries its fill level (below), reduced to the mesh by the block
+minimum, and a vertex is wet only when the level reaches its fill level: the
+water spreads from the mapped flood or the water body over the terrain and a
+hollow behind higher ground stays dry until the level tops it. Named levels
+(a lake run's levels and spill, a series' dates) are stops on the slider. The
+**P90 shell** is the ground plus the P90 depth where the P90 depth exceeds
+2 cm, block-averaged like the water.
+
+### 8.3 Lakes and reservoirs (*Lake and reservoir levels*, *Lake level from mapped extents*)
+
+`core/lake.py`. The **fill level** W of a cell is the lowest still-water level
+at which water from the water body reaches it: W = max(z, min over the
+neighbours of W), from W = z on the water body (a minimax priority-flood,
+solved by frontier relaxation in NumPy, capped at the highest level asked for;
+about 0.5 s for 2.3 million cells). The extent at level L is W ≤ L; area and
+volume at every level come from one sort of W (volume = the sum of L − z over
+the cells with W ≤ L, or L − bed where a bathymetry is given). Barriers are
+burnt into z at their crest level before the fill (a wall without one).
+
+A **spill** to a target (another lake, a valley, the edge of the area) is the
+lowest level at which the target's cells get a finite W. The sill is a cell
+whose ground is within 5 mm of that level and which touches both the side
+filled from the water body and the target's side (on a flat pass, the edge of
+the pass on the water body's side); volumes and areas
+to the spill are taken just below it, since past it the two bodies act as one.
+Levels above the first spill are flagged. Buildings, roads and places get the
+lowest W under them (the level at which they first flood).
+
+`core/lake_series.py`. For each dated extent the **shoreline level** is the
+median of the midpoints between each water cell on the waterline and its dry
+neighbour (P10-P90 reported); cells against NoData or the area's edge are left
+out. The **area-matched level** inverts the DEM's level-area curve, computed
+from the smallest extent. Dates whose shoreline lies within 0.5 m of the DEM's
+own flat water surface (the lake on the DEM's acquisition date: the most
+common 0.1 m height bin under the smallest extent, when it holds 20 % of it) are flagged, as are dates
+where the two levels differ by more than 1 m; both are left out of the
+**altimetry offset**, the median of altimetry minus shoreline level over dates
+matched within 10 days. Altimetry is read from the C3S lake water level netCDF
+(netCDF4, else GDAL's multidimensional API) or a CSV whose delimiter is taken
+from its header line.
+
+These are still-water estimates: no inflow, outflow, evaporation or wind set-up,
+and a radar or photogrammetric DEM holds no information below the water surface
+it was made at.
+
+### 8.4 Civil 3D and observed marks
+
+`core/civil3d.py` builds adaptive TINs with `core/dem_tin.py` (from the LandXML
+Road & Terrain GIS Tools plugin): the DEM is refined where a plane fit departs
+by more than the tolerance, within a triangle budget. LandXML 1.2 surfaces and
+plan features are written northing-first with the Civil 3D feature-line code;
+the DXF is R12 (POLYLINE 3D, 3DFACE, TEXT) with CRLF line ends.
+
+`core/marks.py` samples `wse.tif`, `depth.tif` and `depth_p10/p90.tif` at each
+mark, or at the nearest flooded cell within the search radius when the mark's
+cell is dry. Error = run minus observed (level, or depth when only a depth is
+given); an observed level becomes an observed depth with the run's ground
+(run level minus run depth) for the P10-P90 check.
 
 ## 9. Validation
 

@@ -109,6 +109,19 @@ def main():
     ds = None
     info = S3.write_scene(os.path.join(d, "f.html"), g, dem, flood, wse, depth, max_vertices=5000, drape_path=flat)
     check("a basemap that rendered as one flat colour is not draped", info["drape_texture"] is None)
+    up = np.where(np.isfinite(depth), depth + 0.5, np.nan)
+    info = S3.write_scene(os.path.join(d, "u.html"), g, dem, flood, wse, depth, max_vertices=5000,
+                          stage_stops=[("2020-01-01", float(np.nanmin(wse))), ("2021-01-01", float(np.nanmax(wse)))],
+                          stops_title="Dates", upper_depth=up)
+    page = open(info["path"], encoding="utf-8").read()
+    data = json.loads(re.search(r'<script id="scene-data" type="application/json">(.*?)</script>', page, re.S).group(1))
+    st = data.get("stage", {})
+    check("named levels on the stage, relative to the origin", [q["label"] for q in st.get("stops", [])]
+          == ["2020-01-01", "2021-01-01"] and st.get("stops_title") == "Dates"
+          and abs(st["stops"][0]["level"] + data["origin"][2] - float(np.nanmin(wse))) < 1e-2)
+    upper = [x for x in data["surfaces"] if x["id"] == "upper"]
+    check("P90 shell: a faint surface, off when the scene opens", info["upper_triangles"] > 0 and len(upper) == 1
+          and upper[0]["visible"] is False and "upper" in data["meshes"])
     try:
         S3.write_scene(os.path.join(d, "e.html"), g, dem, np.zeros_like(flood), wse, depth)
         check("no flood is refused", False)

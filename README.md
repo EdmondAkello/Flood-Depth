@@ -85,6 +85,10 @@ without it.
 | **Export 3D scene** | Rebuild the interactive 3D scene of a run with your own layers and level of detail |
 | **Exposure** | Buildings, places and road length by depth class, with P10–P90 counts; layers with depth fields and an HTML summary |
 | **Export to Google Earth (KMZ)** | Depth classes, flood edge, places with depth and the depth image as a KMZ |
+| **Lake and reservoir levels** | Extents, areas, volumes and spill levels of a lake or reservoir at chosen levels; dams and dykes; what floods first |
+| **Lake level from mapped extents** | Level, area and volume change of a lake from dated extents, with an optional altimetry check |
+| **Export to Civil 3D** | Ground and water-surface TINs, flood edges and lake shores as LandXML and DXF |
+| **Check depths against observed marks** | Bias, RMSE and P10–P90 coverage against high-water marks or surveyed levels |
 | 1. Classify water from imagery | Water mask and polygons (water or flood-trace mode) |
 | 1b. Classify water from training polygons | RGB, drone or aerial images; scenes where the indices fail |
 | 2. Water surface and depth from a flood extent | Polygons or a mask + DEM (or HAND) → surface and depth |
@@ -138,13 +142,15 @@ Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks
         surface.py, uncertainty.py                    water surface, depth, ensemble, evidence
         report.py, style.py, series.py                report, its look, the time series
         scene3d.py, viewer3d.html                     the interactive 3D scene
+        lake.py, lake_series.py                       lake and reservoir levels, levels from extents
+        civil3d.py, dem_tin.py, marks.py, exposure.py, kmz.py   exports and checks
       processing_provider/   the only place QGIS and core meet
       plugin.py              Raster menu, toolbar buttons, user guide
       help/                  the user guide shipped with the plugin
       tests/                 pure suites + qgis_smoke.py      tools/dev/   test runners, zip builder
 
-`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 14 pure suites (281 checks, with and without
-SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (62 checks: every tool through
+`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 18 pure suites (354 checks, with and without
+SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (74 checks: every tool through
 Processing, the 3D scene with a basemap and places, the menu, toolbar and guide) on QGIS 3.44 and 4.2
 in Docker. GitHub Actions runs the same on every push and pull request.
 `bash tools/dev/make_zip.sh` builds the plugin zip.

@@ -96,10 +96,10 @@ class MapStyle(object):
         return [(f * self.depth_max, c) for f, c in DEPTH_RAMPS[self.depth_ramp]]
 
 
-MAP_PX = 1000
-FINE_PX = 1600      # small frames are supersampled to about this size (print quality, smooth edges)
+MAP_PX = 1800       # print quality: about 250 dpi across an A4 page
+FINE_PX = 2000      # small frames are supersampled to about this size (print quality, smooth edges)
 MAX_UP = 6
-INSET_PX = 210
+INSET_PX = 380
 
 
 # ---------------------------------------------------------------- raster helpers
@@ -171,7 +171,7 @@ class _nanwarn(object):
 def _png_b64(img, fmt="JPEG"):
     """uint8 HxWx3 -> base64 image via GDAL (no extra dependency). JPEG by
     default: a satellite backdrop is photographic, and PNG made each map
-    ~1.7 MB; JPEG at quality 88 keeps the depth colours and edges legible."""
+    ~1.7 MB; JPEG at quality 92 keeps the depth colours and edges legible."""
     gdal = R._gdal()
     h, w, _ = img.shape
     mem = gdal.GetDriverByName("MEM").Create("", w, h, 3, gdal.GDT_Byte)
@@ -181,7 +181,7 @@ def _png_b64(img, fmt="JPEG"):
     ext = "jpg" if drv.ShortName == "JPEG" else "png"
     path = "/vsimem/flooddepth_map_%d.%s" % (id(img), ext)
     with R.quiet():
-        drv.CreateCopy(path, mem, options=["QUALITY=88"] if ext == "jpg" else [])
+        drv.CreateCopy(path, mem, options=["QUALITY=92"] if ext == "jpg" else [])
     fp = gdal.VSIFOpenL(path, "rb")
     gdal.VSIFSeekL(fp, 0, 2)
     size = gdal.VSIFTellL(fp)
@@ -300,6 +300,31 @@ def _compose(base, layers):
     return np.clip(img, 0, 255).astype("uint8")
 
 
+def supersample(rgb, up):
+    """uint8 HxWx3 image enlarged `up` times with bilinear interpolation (smooth relief for small frames)."""
+    if up <= 1:
+        return rgb
+    h, w = rgb.shape[:2]
+
+    def axis(n):
+        x = np.clip((np.arange(n * up) + 0.5) / up - 0.5, 0, n - 1)
+        i0 = np.floor(x).astype(int)
+        i1 = np.minimum(i0 + 1, n - 1)
+        return i0, i1, (x - i0).astype("float32")
+    r0, r1, fr = axis(h)
+    c0, c1, fc = axis(w)
+    a = rgb.astype("float32")
+    top = a[r0][:, c0] * (1 - fc)[None, :, None] + a[r0][:, c1] * fc[None, :, None]
+    bot = a[r1][:, c0] * (1 - fc)[None, :, None] + a[r1][:, c1] * fc[None, :, None]
+    out = top * (1 - fr)[:, None, None] + bot * fr[:, None, None]
+    return np.clip(out + 0.5, 0, 255).astype("uint8")
+
+
+def map_up(shape):
+    """How many times to enlarge a map of `shape` cells so it prints at about FINE_PX."""
+    return max(1, min(MAX_UP, int(round(FINE_PX / float(max(shape[0], shape[1], 1))))))
+
+
 def _outline(mask):
     m = mask.astype(bool)
     inner = m.copy()
@@ -382,7 +407,7 @@ def maps(depth, flood, dem, grid, valid=None, other=None, prob=None, backdrop=No
     vd = _block(valid[sl], step, "frac") >= 0.5 if valid is not None else np.ones(fl.shape, bool)
     od = _block(other[sl], step, "frac") >= 0.5 if other is not None else None
     dh, dw = fl.shape
-    up = max(1, min(MAX_UP, int(FINE_PX // max(dh, dw))))
+    up = map_up((dh, dw))
     coarse = _sub_grid(grid, r0, c0, dh, dw, step)
     sub = _sub_grid(grid, r0, c0, dh * up, dw * up, step / float(up)) if up > 1 else coarse
     ev_c = None
