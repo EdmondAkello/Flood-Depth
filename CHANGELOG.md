@@ -26,6 +26,9 @@ Statistics for reporting the results: ensembles counted member by member, record
   - `benchmarks/ensemble_stats.py`: convergence over 20 / 50 / 100 / 200 members and three seeds, and
     sensitivity to DEM sigma and correlation length;
   - `benchmarks/sen1floods11_holdout.py`: leave-one-event-out test of the tuned Sentinel-2 settings.
+  - `benchmarks/fwdet_baseline.py`: FloodDepth's depth surface against an FwDET-style baseline (nearest edge, edge
+    level at the wet cell, no screening or smoothing) on known water surfaces, including GLO-30 HAND read from the
+    AWS open-data buckets.
 
 ### Changed
 - **Default ensemble size 50** (was 20). 20 members lost 3-7 points of P10-P90 coverage and moved the median volume

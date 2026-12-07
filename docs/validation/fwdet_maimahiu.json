@@ -1,0 +1,265 @@
+{
+ "site": "maimahiu",
+ "dem": "maimahiu_tandemx.tif",
+ "grid": "468x429 @ 31.0 m",
+ "cases": [
+  {
+   "scenario": "valley trend, 10 % flooded",
+   "flood_km2": 6.60207,
+   "true_mean_m": 21.03399085998535,
+   "methods": {
+    "FloodDepth (IDW, edge halfway up the step, outlier screen, smoothing)": {
+     "cells": 6870,
+     "bias_m": 0.2524325574849891,
+     "mae_m": 3.495977863161845,
+     "rmse_m": 4.728625562633099,
+     "corr": 0.971615902551241,
+     "within_0.5m": 0.12620087336244543,
+     "within_1m": 0.24177583697234353
+    },
+    "FwDET-style (nearest edge, edge at the wet cell, no screen, no smoothing)": {
+     "cells": 6870,
+     "bias_m": 0.5324612146902292,
+     "mae_m": 14.006265174388192,
+     "rmse_m": 19.454240703004256,
+     "corr": 0.8121680646538388,
+     "within_0.5m": 0.038282387190684136,
+     "within_1m": 0.0767103347889374
+    },
+    "FwDET-style + FloodDepth edge level": {
+     "cells": 6870,
+     "bias_m": 1.1096545356850436,
+     "mae_m": 14.162774311715339,
+     "rmse_m": 19.768564947504327,
+     "corr": 0.8113085977358874,
+     "within_0.5m": 0.04701601164483261,
+     "within_1m": 0.08864628820960699
+    },
+    "FwDET-style + inverse distance": {
+     "cells": 6870,
+     "bias_m": -0.367597972531159,
+     "mae_m": 3.5962551422341247,
+     "rmse_m": 4.768196343695126,
+     "corr": 0.9700190064374479,
+     "within_0.5m": 0.11280931586608442,
+     "within_1m": 0.21455604075691412
+    }
+   }
+  },
+  {
+   "scenario": "valley trend, 25 % flooded",
+   "flood_km2": 23.471464,
+   "true_mean_m": 22.282421112060547,
+   "methods": {
+    "FloodDepth (IDW, edge halfway up the step, outlier screen, smoothing)": {
+     "cells": 24424,
+     "bias_m": 0.33416885990726336,
+     "mae_m": 5.217960141504002,
+     "rmse_m": 7.065606651733096,
+     "corr": 0.9456982644633403,
+     "within_0.5m": 0.08430232558139535,
+     "within_1m": 0.16901408450704225
+    },
+    "FwDET-style (nearest edge, edge at the wet cell, no screen, no smoothing)": {
+     "cells": 24424,
+     "bias_m": 0.49303115160005273,
+     "mae_m": 13.659213168871743,
+     "rmse_m": 19.634429559291945,
+     "corr": 0.8034685489610686,
+     "within_0.5m": 0.03476089092695709,
+     "within_1m": 0.06882574516868654
+    },
+    "FwDET-style + FloodDepth edge level": {
+     "cells": 24424,
+     "bias_m": 1.122904687875847,
+     "mae_m": 13.789389062076172,
+     "rmse_m": 19.909100650476155,
+     "corr": 0.8028734356838364,
+     "within_0.5m": 0.038773337700622336,
+     "within_1m": 0.07828365542089748
+    },
+    "FwDET-style + inverse distance": {
+     "cells": 24424,
+     "bias_m": -0.34006658929549316,
+     "mae_m": 5.3274358605073395,
+     "rmse_m": 7.058224199703057,
+     "corr": 0.9444505870760119,
+     "within_0.5m": 0.07120045856534556,
+     "within_1m": 0.14854241729446446
+    }
+   }
+  },
+  {
+   "scenario": "channel, water 1 m above the valley bottom",
+   "flood_km2": 71.400378,
+   "true_mean_m": 47.49181365966797,
+   "methods": {
+    "FloodDepth (IDW, edge halfway up the step, outlier screen, smoothing)": {
+     "cells": 74298,
+     "bias_m": -6.3750545667342156,
+     "mae_m": 14.18909545757141,
+     "rmse_m": 22.256787067303197,
+     "corr": 0.8140085217811982,
+     "within_0.5m": 0.07930226924008722,
+     "within_1m": 0.11078360117365205
+    },
+    "FwDET-style (nearest edge, edge at the wet cell, no screen, no smoothing)": {
+     "cells": 74298,
+     "bias_m": -6.831764243987788,
+     "mae_m": 12.71326513464202,
+     "rmse_m": 22.269800082436,
+     "corr": 0.8255503870552385,
+     "within_0.5m": 0.05698672911787666,
+     "within_1m": 0.16697623085412797
+    },
+    "FwDET-style + FloodDepth edge level": {
+     "cells": 74298,
+     "bias_m": -6.023783273878398,
+     "mae_m": 12.396352527298745,
+     "rmse_m": 22.212417776670787,
+     "corr": 0.8233673686443094,
+     "within_0.5m": 0.15381302323077337,
+     "within_1m": 0.2107728337236534
+    },
+    "FwDET-style + inverse distance": {
+     "cells": 74298,
+     "bias_m": -7.193035819173716,
+     "mae_m": 14.384700707476144,
+     "rmse_m": 22.36625615326468,
+     "corr": 0.8159401455528524,
+     "within_0.5m": 0.027578131309052734,
+     "within_1m": 0.10004306979999461
+    }
+   }
+  },
+  {
+   "scenario": "channel, water 3 m above the valley bottom",
+   "flood_km2": 73.249342,
+   "true_mean_m": 48.289207458496094,
+   "methods": {
+    "FloodDepth (IDW, edge halfway up the step, outlier screen, smoothing)": {
+     "cells": 76222,
+     "bias_m": -6.034862464159482,
+     "mae_m": 14.02314066168099,
+     "rmse_m": 22.280693432934214,
+     "corr": 0.8180682016542292,
+     "within_0.5m": 0.03408464747710635,
+     "within_1m": 0.06324945553777124
+    },
+    "FwDET-style (nearest edge, edge at the wet cell, no screen, no smoothing)": {
+     "cells": 76222,
+     "bias_m": -6.572672285281296,
+     "mae_m": 12.27477949990806,
+     "rmse_m": 22.199338760964217,
+     "corr": 0.8318527434841496,
+     "within_0.5m": 0.04598409907900606,
+     "within_1m": 0.1175251239799533
+    },
+    "FwDET-style + FloodDepth edge level": {
+     "cells": 76222,
+     "bias_m": -5.735801924792362,
+     "mae_m": 11.961320627690025,
+     "rmse_m": 22.15572019541815,
+     "corr": 0.8294997523299675,
+     "within_0.5m": 0.1106767075122668,
+     "within_1m": 0.17190574899635275
+    },
+    "FwDET-style + inverse distance": {
+     "cells": 76222,
+     "bias_m": -6.883548648589297,
+     "mae_m": 14.213753081497858,
+     "rmse_m": 22.38857641261615,
+     "corr": 0.8199067760734406,
+     "within_0.5m": 0.024218729500669098,
+     "within_1m": 0.05089081892367033
+    }
+   }
+  },
+  {
+   "scenario": "HAND, water 1 m above the drainage (GLO-30)",
+   "flood_km2": 16.341805,
+   "true_mean_m": 0.682252824306488,
+   "methods": {
+    "FloodDepth (IDW, edge halfway up the step, outlier screen, smoothing)": {
+     "cells": 17005,
+     "bias_m": 1.3408786377742758,
+     "mae_m": 1.6600291403838026,
+     "rmse_m": 3.4081569622054544,
+     "corr": 0.4807756004751002,
+     "within_0.5m": 0.5690679211996471,
+     "within_1m": 0.752602175830638
+    },
+    "FwDET-style (nearest edge, edge at the wet cell, no screen, no smoothing)": {
+     "cells": 17005,
+     "bias_m": 0.6773520411620663,
+     "mae_m": 1.5007852771358607,
+     "rmse_m": 2.732541263440414,
+     "corr": 0.4782987497262003,
+     "within_0.5m": 0.36330491032049395,
+     "within_1m": 0.7958835636577477
+    },
+    "FwDET-style + FloodDepth edge level": {
+     "cells": 17005,
+     "bias_m": 1.217702822641778,
+     "mae_m": 1.55884700013553,
+     "rmse_m": 3.0920723425514143,
+     "corr": 0.5170150229746323,
+     "within_0.5m": 0.5578359306086446,
+     "within_1m": 0.7697147897677153
+    },
+    "FwDET-style + inverse distance": {
+     "cells": 17005,
+     "bias_m": 0.7104177625836151,
+     "mae_m": 1.5288290524615922,
+     "rmse_m": 2.7798926922747587,
+     "corr": 0.48497375807416104,
+     "within_0.5m": 0.3616583357835931,
+     "within_1m": 0.790943840047045
+    }
+   }
+  },
+  {
+   "scenario": "HAND, water 3 m above the drainage (GLO-30)",
+   "flood_km2": 32.915211,
+   "true_mean_m": 1.8840439319610596,
+   "methods": {
+    "FloodDepth (IDW, edge halfway up the step, outlier screen, smoothing)": {
+     "cells": 34251,
+     "bias_m": -0.008499701936166098,
+     "mae_m": 1.6847575219062947,
+     "rmse_m": 2.79007625683385,
+     "corr": 0.5057199196423884,
+     "within_0.5m": 0.26603602814516364,
+     "within_1m": 0.47475986102595547
+    },
+    "FwDET-style (nearest edge, edge at the wet cell, no screen, no smoothing)": {
+     "cells": 34251,
+     "bias_m": -0.5686002260597774,
+     "mae_m": 1.886826371886268,
+     "rmse_m": 2.689317866410532,
+     "corr": 0.47311325744687766,
+     "within_0.5m": 0.1699512422994949,
+     "within_1m": 0.3415958658141368
+    },
+    "FwDET-style + FloodDepth edge level": {
+     "cells": 34251,
+     "bias_m": -0.037148065704286005,
+     "mae_m": 1.6865348494044883,
+     "rmse_m": 2.7703040303640596,
+     "corr": 0.49130288190752147,
+     "within_0.5m": 0.2839333158155966,
+     "within_1m": 0.4748182534816502
+    },
+    "FwDET-style + inverse distance": {
+     "cells": 34251,
+     "bias_m": -0.5629074534605285,
+     "mae_m": 1.90675523516307,
+     "rmse_m": 2.716389816458367,
+     "corr": 0.4814436328830403,
+     "within_0.5m": 0.14758693176841553,
+     "within_1m": 0.3227934950804356
+    }
+   }
+  }
+ ]
+}
