@@ -271,7 +271,7 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
         return fl, np.nan_to_num(d, nan=0.0).astype("float32")
 
     nthreads = A.workers(members)
-    store = []
+    store, store_wet = [], []
     wet = np.zeros(shape, dtype="uint16")
     areas, means, vols, failed = [], [], [], 0
     ca = cx * cy
@@ -287,6 +287,7 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
             return
         fl, dd = res
         store.append(dd)
+        store_wet.append(fl)
         wet[...] += fl.astype("uint16")
         n = int(fl.sum())
         areas.append(n * ca / 1e6)
@@ -311,7 +312,8 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
         prob = expand(prob, f, full_shape)
         q = np.stack([expand(x, f, full_shape) for x in q])
         v = valid[win] & np.isfinite((depth_base if depth_base is not None else dem)[win])
-    full = {}
+    full = {"members": {"wet": store_wet, "depth": store, "r0": r0, "c0": c0, "f": f,
+                        "full_shape": full_shape, "seed": seed}}
     for name, arr in (("prob", prob), ("p10", q[0]), ("p50", q[1]), ("p90", q[2])):
         a = np.full(dem.shape, np.nan, dtype="float32")
         a[win] = arr
@@ -329,6 +331,7 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
                "extent_perturbation": "threshold band + area fraction" if fo else f"edge shift +-{edge_shift} cell(s)",
                "area_km2_p10_p50_p90": pct(areas), "mean_depth_m_p10_p50_p90": pct(means),
                "volume_m3_p10_p50_p90": pct(vols), "seed": seed, "coarsening": f,
+               "member_areas_km2": [round(a, 4) for a in areas], "member_volumes_m3": [round(v, 1) for v in vols],
                "method_sd_m": m_sd, "method_block_m": m_block * cx, "method_cv_cells": m_n,
                "threads": nthreads, "accelerator": A.describe()}
     return full, summary

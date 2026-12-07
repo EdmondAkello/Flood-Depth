@@ -98,6 +98,55 @@ def _progress(cb, lo, hi):
     return f
 
 
+def environment():
+    """Software and hardware the run used, for reproducibility (run.json)."""
+    import platform
+    env = {"flooddepth": VERSION, "python": platform.python_version(), "numpy": np.__version__,
+           "platform": platform.platform(), "machine": platform.machine(), "cpu_count": os.cpu_count()}
+    try:
+        from osgeo import gdal
+        env["gdal"] = gdal.__version__
+    except ImportError:
+        pass
+    try:
+        import scipy
+        env["scipy"] = scipy.__version__
+    except ImportError:
+        env["scipy"] = None
+    try:
+        from qgis.core import Qgis
+        env["qgis"] = Qgis.version()
+    except Exception:  # noqa: BLE001 - outside QGIS
+        env["qgis"] = None
+    cpu = platform.processor()
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+    except OSError:
+        pass
+    env["cpu"] = cpu or None
+    try:
+        if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names:
+            env["ram_gb"] = round(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9, 1)
+        else:
+            import ctypes
+
+            class _M(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("tp", ctypes.c_ulonglong), ("ap", ctypes.c_ulonglong),
+                            ("tv", ctypes.c_ulonglong), ("av", ctypes.c_ulonglong), ("x", ctypes.c_ulonglong)]
+            m = _M()
+            m.size = ctypes.sizeof(_M)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            env["ram_gb"] = round(m.total / 1e9, 1)
+    except Exception:  # noqa: BLE001 - best effort
+        env["ram_gb"] = None
+    return env
+
+
 def run_quick(opt, progress=None, log=print):
     t0 = time.time()
     os.makedirs(opt.out_dir, exist_ok=True)
@@ -383,7 +432,14 @@ def run_quick(opt, progress=None, log=print):
             pth = os.path.join(opt.out_dir, name)
             R.write_raster(pth, unc[key], grid, -9999.0, "Float32", dict(tags, CONTENT=lab))
             outs[key] = pth
-    info.update({"outputs": outs,
+        mb = unc.get("members")
+        if mb and mb["wet"]:
+            from . import members as MB
+            outs["members"] = MB.save(os.path.join(opt.out_dir, MB.NAME), mb["wet"], mb["depth"], mb["r0"],
+                                      mb["c0"], mb["f"], mb["full_shape"], mb["seed"])
+    info.update({"outputs": outs, "environment": environment(),
+                 "analysis_grid": {"bounds": [round(v, 3) for v in grid.bounds], "cell_m": round(grid.cell_x, 3),
+                                   "rows": grid.rows, "cols": grid.cols, "crs_wkt": grid.wkt},
                  "polygons": npoly, "seconds": round(time.time() - t0, 1)})
     lap("writing rasters and vectors")
     from .report import write_report

@@ -47,6 +47,17 @@ def main():
     with open(os.path.join(d, "a", "run.json")) as f:
         js = json.load(f)
     check("run.json is valid JSON with the threshold", "threshold" in js["classification"])
+    from ..core import members as MB
+    mp = info["outputs"].get("members")
+    mm = MB.Members(mp) if mp else None
+    check("ensemble members kept next to depth.tif, seed recorded", mm is not None and mm.count == 8
+          and mm.seed == 42 and MB.find(info["outputs"]["depth"]) == mp)
+    u = info["uncertainty"]
+    check("member areas and volumes in the summary", len(u.get("member_areas_km2") or []) == 8
+          and len(u.get("member_volumes_m3") or []) == 8)
+    env = js.get("environment") or {}
+    keys = ("flooddepth", "numpy", "gdal", "python", "cpu_count")
+    check("run.json records the software and hardware", all(k in env for k in keys), str(env))
     check("evidence: observed water", any(r["code"] == 1 for r in info["evidence"]))
     rf = info["outputs"].get("depth_refined")
     check("refined depth written on a 2x finer grid", rf and info["refined"]["factor"] == 2)

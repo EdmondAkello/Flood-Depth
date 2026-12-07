@@ -28,7 +28,7 @@ NAME_GUESSES = ("name", "NAME", "Name", "name_en", "place_name", "PLACE_NAME", "
 
 POINT_FIELDS = [("fd_depth", "d", "depth_max"), ("fd_mean", "d", "depth_mean"), ("fd_p10", "d", "p10_max"),
                 ("fd_p90", "d", "p90_max"), ("fd_prob", "d", "prob_max"), ("fd_class", "s", "depth_class"),
-                ("fd_flooded", "i", "flooded")]
+                ("fd_flooded", "i", "flooded"), ("fd_p_exp", "d", "prob_exposed"), ("fd_wetshr", "d", "wet_share")]
 LINE_FIELDS = [("fd_len_m", "d", "length_m"), ("fd_fl_m", "d", "flooded_m"), ("fd_fl_p10", "d", "flooded_p10_m"),
                ("fd_fl_p90", "d", "flooded_p90_m"), ("fd_exp_m", "d", "expected_m"), ("fd_depth", "d", "depth_max"),
                ("fd_p90", "d", "p90_max"), ("fd_prob", "d", "prob_max"), ("fd_class", "s", "depth_class"),
@@ -58,9 +58,13 @@ class ExposureAlgorithm(FloodDepthAlgorithm):
                 "Buildings: polygons (e.g. Google Open Buildings, OSM) or points; every cell a footprint touches is "
                 "sampled and the deepest one is kept. Roads: lines cut into half-cell pieces. Places: points; give "
                 "a name field to list the deepest named places in the report.\n\n"
-                "Outputs: each layer with its attributes plus fd_depth (m), fd_p10 / fd_p90, fd_prob, fd_class and "
-                "fd_flooded (roads: fd_len_m, fd_fl_m flooded length, P10 / P90 and expected flooded length), and "
-                "an HTML summary in the FloodDepth report style.")
+                "When the run kept its ensemble members (ensemble_members.npz next to depth.tif), each feature is "
+                "also tested in every member: fd_p_exp is the share of members in which it is flooded, and the "
+                "report gives the ensemble P10 / P50 / P90 of each count and the expected count (sum of fd_p_exp). "
+                "A building can be required to have a minimum share of its footprint flooded (fd_wetshr).\n\n"
+                "Outputs: each layer with its attributes plus fd_depth (m), fd_p10 / fd_p90, fd_prob, fd_class, "
+                "fd_flooded, fd_p_exp and fd_wetshr (roads: fd_len_m, fd_fl_m flooded length, P10 / P90 and "
+                "expected flooded length), and an HTML summary in the FloodDepth report style.")
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterRasterLayer("DEPTH", "Flood depth raster (a run's depth.tif)"))
@@ -77,6 +81,8 @@ class ExposureAlgorithm(FloodDepthAlgorithm):
         self.addParameter(QgsProcessingParameterString(
             "BREAKS", "Depth class limits (m, comma-separated)", defaultValue="0.5, 1, 2"))
         self.number("MIN_DEPTH", "Count as flooded when depth is above (m)", "double", 0.0, 0.0, adv=True)
+        self.number("MIN_SHARE", "Building flooded when at least this share of its footprint is flooded (%; 0 = any "
+                    "cell)", "double", 0.0, 0.0, adv=True)
         for key, label in (("P10", "Low-case depth raster (default: depth_p10.tif next to depth.tif)"),
                            ("P90", "High-case depth raster (default: depth_p90.tif next to depth.tif)"),
                            ("PROB", "Flood probability raster (default: flood_probability.tif next to depth.tif)")):
@@ -122,6 +128,7 @@ class ExposureAlgorithm(FloodDepthAlgorithm):
         except ValueError as exc:
             raise QgsProcessingException(str(exc))
         min_depth = self.parameterAsDouble(parameters, "MIN_DEPTH", context)
+        min_share = min(max(self.parameterAsDouble(parameters, "MIN_SHARE", context), 0.0), 100.0) / 100.0
 
         layers, keep = {}, {}
         for kind, key in (("buildings", "BUILDINGS"), ("roads", "ROADS"), ("places", "PLACES")):
@@ -148,7 +155,8 @@ class ExposureAlgorithm(FloodDepthAlgorithm):
         else:
             feedback.pushInfo("No uncertainty rasters next to the depth raster: counts from depth.tif only.")
         try:
-            res = E.assess(depth, layers, breaks, min_depth, p10, p90, prob, progress=self.progress(feedback))
+            res = E.assess(depth, layers, breaks, min_depth, p10, p90, prob, progress=self.progress(feedback),
+                           members_path=comp.get("members"), min_share=min_share)
         except (ValueError, R.RasterError) as exc:
             raise QgsProcessingException(str(exc))
 
