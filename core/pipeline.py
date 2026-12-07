@@ -80,7 +80,7 @@ class QuickOptions:
     interpolation: str = "idw"          # idw | nearest (benchmarks/dem_recovery.py)
     min_fraction: float = 0.5
     max_cells: int = 200_000_000
-    uncertainty_members: int = 20      # 0 = no ensemble
+    uncertainty_members: int = 50      # 0 = no ensemble (convergence: benchmarks/ensemble_stats.py)
     dem_sigma: float = 0.0              # 0 = from the DEM file name (preset)
     dem_corr_m: float = 150.0
     erosion_sigma: float = 1.0
@@ -357,6 +357,15 @@ def run_quick(opt, progress=None, log=print):
                          f"P90 {a[2]:.2f} km2): the extent, not the DEM, dominates the uncertainty. The "
                          "classification threshold is weakly constrained (see the threshold band); review the "
                          "mask, give an area of interest, or set the threshold manually.")
+            vq = usum.get("volume_m3_p10_p50_p90")
+            vb = float(np.nansum(depth)) * ca
+            usum["best_volume_m3"] = vb
+            if vq and vq[0] > 0 and not (vq[0] <= vb <= vq[2]):
+                W.append(f"The best-estimate volume ({vb / 1e6:.2f} million m3) lies outside the ensemble's P10-P90 "
+                         f"({vq[0] / 1e6:.2f}-{vq[2] / 1e6:.2f}). Depths are cut at zero, so where the DEM error "
+                         "is larger than the depth (a shallow flood) the members' depths are biased "
+                         + ("high" if vb < vq[0] else "low") + ": read the band as a spread, not as an interval "
+                         "around depth.tif.")
             info["uncertainty"] = usum
             say(f"Uncertainty: {usum['succeeded']} members; area {usum['area_km2_p10_p50_p90'][0]:.2f}-"
                 f"{usum['area_km2_p10_p50_p90'][2]:.2f} km2, mean depth {usum['mean_depth_m_p10_p50_p90'][0]:.2f}-"

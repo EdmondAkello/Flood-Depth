@@ -97,7 +97,10 @@ def correlated_noise(shape, sigma, corr_cells, rng):
     kx = np.fft.rfftfreq(fc).astype("float32")[None, :]
     h = np.exp(np.float32(-2.0 * math.pi ** 2 * corr_cells ** 2) * (kx ** 2 + ky ** 2))
     f = A.irfft2(A.rfft2(white) * h, s=(fr, fc))[:rows, :cols]
-    sd = float(f.std())
+    # the field's theoretical standard deviation (filtered unit white noise: mean of |H|^2 over the full
+    # spectrum), not the sample one: a window smaller than the correlation length varies less than the field
+    kx_full = np.fft.fftfreq(fc).astype("float32")[None, :]
+    sd = math.sqrt(float(np.mean(np.exp(np.float32(-4.0 * math.pi ** 2 * corr_cells ** 2) * (kx_full ** 2 + ky ** 2)))))
     if sd <= 0:
         return np.zeros(shape, "float32")
     return (np.float32(sigma / sd) * f).astype("float32")
@@ -187,7 +190,7 @@ def shift_edge(mask, valid, k):
     return mask & ~C.dilate(~mask, -k)
 
 
-def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m=150.0,
+def run_ensemble(dem, valid, grid, base_flood, members=50, sigma_dem=2.0, corr_m=150.0,
                  sigma_erosion=1.0, erosion=None, frac_options=None, edge_shift=1,
                  other_water=None, seed=42, surface_kwargs=None, depth_base=None,
                  seed_mask=None, max_cells=2_000_000, method_cv=True, progress=None):

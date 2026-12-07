@@ -3,7 +3,7 @@
 """Run the user-guide cases (Nyando, Mai Mahiu) with the pure core and print
 the numbers quoted in the guide. Not shipped.
 
-    FD_DATA=<data root> FD_CASES=<output root> python tools/guide/cases.py nyando fabdem [m=20] [cell=0]
+    FD_DATA=<data root> FD_CASES=<output root> python tools/guide/cases.py nyando fabdem [m=50] [cell=0]
     FD_DATA=<data root> FD_CASES=<output root> python tools/guide/cases.py maimahiu
 
 FD_DATA holds the folders as on the author's laptop:
@@ -52,7 +52,7 @@ def main(argv):
     which = argv[0]
     dem = argv[1] if len(argv) > 1 and "=" not in argv[1] else "fabdem"
     extra = dict(a.split("=", 1) for a in argv[1:] if "=" in a)
-    opt = options(which, dem, int(extra.get("m", 20)), float(extra.get("cell", 0)))
+    opt = options(which, dem, int(extra.get("m", 50)), float(extra.get("cell", 0)))
     t = time.time()
     info = run_quick(opt, log=None)
     d = info["depth"]
@@ -64,7 +64,7 @@ def main(argv):
     print(" threshold", th.get("threshold"), "eta", th.get("eta"), c.get("index"))
     print(" interior", {k: round(v, 2) if isinstance(v, float) else v for k, v in info["depth_interior"].items()})
     print(" uncertainty", {k: u.get(k) for k in ("area_km2_p10_p50_p90", "mean_depth_m_p10_p50_p90", "method_sd_m",
-                                                 "sigma_dem_m")})
+                                                 "sigma_dem_m", "volume_m3_p10_p50_p90", "members", "seed")})
     print(" evidence", [(e["label"], round(e["area_km2"], 2), round(e["mean_depth_m"], 2))
                         for e in info.get("evidence", [])])
     print(" timings", info["timings"])

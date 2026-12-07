@@ -84,6 +84,10 @@ class LakeSeriesAlgorithm(FloodDepthAlgorithm):
             "MAX_LEVEL", "Highest level for the curve (m; empty = 5 m above the highest shoreline)",
             QgsProcessingParameterNumber.Type.Double, optional=True)))
         self.number("CELL", "Analysis cell size (m; 0 = DEM resolution)", "double", 0.0, 0.0, adv=True)
+        self.number("MEMBERS", "Level ensemble members for DEM error (0 = off)", "int", 50, 0, 500, adv=True)
+        self.number("SIGMA_DEM", "DEM error (m; 0 = preset from the DEM name)", "double", 0.0, 0.0, adv=True)
+        self.number("CORR_M", "DEM error correlation length (m)", "double", 150.0, 0.0, adv=True)
+        self.number("RNG_SEED", "Random seed", "int", 42, 0, adv=True)
         self.addParameter(self.advanced(QgsProcessingParameterBoolean(
             "SCENE3D", "3D scene (HTML) with the dates on the level slider", defaultValue=True)))
         self.addParameter(QgsProcessingParameterFolderDestination("OUT_DIR", "Output folder"))
@@ -124,13 +128,19 @@ class LakeSeriesAlgorithm(FloodDepthAlgorithm):
                 out, self.parameterAsString(parameters, "OUT_DIR", context), aoi_wkts=aoi or None, aoi_crs=aoi_crs,
                 max_level=None if mx in (None, "") else self.parameterAsDouble(parameters, "MAX_LEVEL", context),
                 altimetry=self.parameterAsFile(parameters, "ALTIMETRY", context) or None,
-                cell=self.parameterAsDouble(parameters, "CELL", context), progress=self.progress(feedback))
+                cell=self.parameterAsDouble(parameters, "CELL", context), progress=self.progress(feedback),
+                members=self.parameterAsInt(parameters, "MEMBERS", context),
+                sigma_dem=self.parameterAsDouble(parameters, "SIGMA_DEM", context) or None,
+                corr_m=self.parameterAsDouble(parameters, "CORR_M", context),
+                seed=self.parameterAsInt(parameters, "RNG_SEED", context))
         except (LK.LakeError, R.RasterError, ValueError) as exc:
             raise QgsProcessingException(str(exc))
         for r in info["rows"]:
             feedback.pushInfo(f"{r['date']}: {r['area_km2']:.3f} km², shoreline {r['shore_level']:.2f} m "
                               f"(P10-P90 {r['shore_p10']:.2f}-{r['shore_p90']:.2f}), area-matched {r['area_level']:.2f} m, "
-                              f"volume change {r['d_volume_mcm']:+.2f} million m³")
+                              f"volume change {r['d_volume_mcm']:+.2f} million m³"
+                              + (f"; DEM error P10-P90 {r['level_p10']:.2f}-{r['level_p90']:.2f} m" if "level_p10" in r
+                                 else ""))
         if "altimetry_offset_m" in info:
             feedback.pushInfo(f"Altimetry minus DEM level: {info['altimetry_offset_m']:+.2f} m "
                               f"({info['altimetry_pairs']} date(s))")

@@ -104,6 +104,19 @@ def main():
         f.write("decimal_year,height\n2020.5,990.1\n2021.0,990.4\n")
     a = LS.read_altimetry(p)
     check("decimal years read", len(a) == 2 and a[0][0].year == 2020 and a[0][0].month in (6, 7))
+    print("\n6. Level ensemble under DEM error")
+    g2 = R.Grid(80, 80, (X0, CELL, 0.0, Y0, 0.0, -CELL), S.utm_wkt())
+    m1, m2 = z <= 102.0, z <= 103.0
+    e = LS.level_ensemble(z, [m1, m2], g2, 1.0, 500.0, members=40, seed=3)
+    d = e[:, 1] - e[:, 0]
+    check("one error field for all dates: with errors correlated over both shorelines the change spreads less",
+          np.std(d) < np.std(e[:, 0]) and abs(np.median(d) - 1.0) < 0.15,
+          f"level sd {np.std(e[:, 0]):.3f}, change sd {np.std(d):.3f}, median change {np.median(d):.3f}")
+    check("reproducible with the seed", np.allclose(e, LS.level_ensemble(z, [m1, m2], g2, 1.0, 500.0, members=40, seed=3)))
+    r6 = info["rows"]
+    check("series rows carry the ensemble level band and change band",
+          all("level_p10" in x and x["level_p10"] <= x["shore_level"] + 0.3 <= x["level_p90"] + 0.6 for x in r6)
+          and info["level_ensemble"]["members"] == 50 and "d_level_p90" in r6[1], str([x.get("level_p10") for x in r6]))
     finish("test_lake_series")
 
 

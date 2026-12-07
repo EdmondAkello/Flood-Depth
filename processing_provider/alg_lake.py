@@ -121,6 +121,10 @@ class LakeLevelsAlgorithm(FloodDepthAlgorithm):
         self.addParameter(self.advanced(QgsProcessingParameterBoolean(
             "ALL_DEPTHS", "Write a depth raster for every level", defaultValue=False)))
         self.number("CELL", "Analysis cell size (m; 0 = DEM resolution)", "double", 0.0, 0.0, adv=True)
+        self.number("SPILL_MEMBERS", "Spill levels under DEM error: members (0 = off)", "int", 20, 0, 500, adv=True)
+        self.number("SIGMA_DEM", "DEM error (m; 0 = preset from the DEM name)", "double", 0.0, 0.0, adv=True)
+        self.number("CORR_M", "DEM error correlation length (m)", "double", 150.0, 0.0, adv=True)
+        self.number("RNG_SEED", "Random seed", "int", 42, 0, adv=True)
         self.addParameter(self.advanced(QgsProcessingParameterBoolean(
             "SCENE3D", "3D scene (HTML) with the level slider", defaultValue=True)))
         self.addParameter(QgsProcessingParameterFolderDestination("OUT_DIR", "Output folder"))
@@ -212,7 +216,11 @@ class LakeLevelsAlgorithm(FloodDepthAlgorithm):
             depth_rasters="all" if self.parameterAsBoolean(parameters, "ALL_DEPTHS", context) else "top",
             cell=self.parameterAsDouble(parameters, "CELL", context),
             target_volume=self._opt_num(parameters, "ADD_VOLUME", context),
-            target_area=self._opt_num(parameters, "AREA", context))
+            target_area=self._opt_num(parameters, "AREA", context),
+            spill_members=self.parameterAsInt(parameters, "SPILL_MEMBERS", context),
+            sigma_dem=self.parameterAsDouble(parameters, "SIGMA_DEM", context) or None,
+            corr_m=self.parameterAsDouble(parameters, "CORR_M", context),
+            rng_seed=self.parameterAsInt(parameters, "RNG_SEED", context))
         if not levels and opt.max_level is None:
             raise QgsProcessingException("Give the water levels (e.g. 990:1000:0.5) or a highest level.")
         try:
@@ -227,8 +235,9 @@ class LakeLevelsAlgorithm(FloodDepthAlgorithm):
                               f"max depth {r['max_depth_m']:.2f} m")
         for s in info["spill"]:
             if s["reached"]:
+                band = (f"; DEM error P10-P90 {s['level_p10']:.2f}-{s['level_p90']:.2f} m" if "level_p10" in s else "")
                 feedback.pushInfo(f"Spill to {s['target']}: {s['level']:.2f} m (+{s['rise_m']:.2f} m, "
-                                  f"{s['volume_from_start_mcm']:.3f} million m³)")
+                                  f"{s['volume_from_start_mcm']:.3f} million m³{band})")
             else:
                 feedback.pushInfo(f"Spill to {s['target']}: not reached below {info['max_level']:.2f} m")
         for wmsg in info["warnings"]:

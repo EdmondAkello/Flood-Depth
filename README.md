@@ -128,11 +128,14 @@ scene; the date series writes `lake_series.csv` / `.gpkg`. Civil 3D exports are 
 ## Validation (summary)
 
 - **Classification.** All 446 hand-labelled chips of Sen1Floods11 (11 flood events), fully
-  automatic: Sentinel-2 CSI 0.76 (F1 0.86, false alarms 9 %), Sentinel-1 VV CSI 0.45. A dry scene
+  automatic: Sentinel-2 CSI 0.76 (F1 0.86, false alarms 9 %, area 9 % low), Sentinel-1 VV CSI 0.45. A dry scene
   (Mai Mahiu, 12 May 2024) maps 0.06 km² of ponds and no flood.
 - **Depth.** Known water surfaces were imposed on FABDEM, ALOS, TanDEM-X and GLO-30 + HAND at
   Nyando and Mai Mahiu, and the GEM 15 m DTM was compared with them. The P10–P90 band covers about
-  77–95 % of the true depths for valley-type floods.
+  77–95 % of the true depths for valley-type floods; for water standing at a height above the
+  drainage the surface is underestimated and the band covers about 70 %.
+- **Uncertainty.** The ensemble converges by about 50 members (the default; 20 lost 3–7 points of
+  coverage). The tuned Sentinel-2 settings hold up with each flood event left out in turn (CSI 0.76).
 
 Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks/`.
 
