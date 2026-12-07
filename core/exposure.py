@@ -16,11 +16,18 @@ Sampling
   at its middle; lengths are measured in metres (UTM when the grid is in
   degrees).
 
+Ensemble: when the run kept its members (ensemble_members.npz), every member
+is counted on its own: a feature is exposed in a member when its footprint
+has a flooded cell (or at least `min_share` of its cells flooded), at that
+member's depth. Each feature gets the share of members it is exposed in
+(its exposure probability); totals get their P10 / P50 / P90 across members,
+and the expected count is the sum of the feature probabilities.
+
 Low / high case: the same counts with the P10 and P90 depth rasters. These
-are cell-wise percentiles of the ensemble, so the low / high counts bracket
-the ensemble spread rather than being percentiles of the count itself. The
-expected count is the sum of flood probabilities (expected length for
-roads).
+are cell-wise percentiles of the ensemble, so they bracket the spread but
+are not percentiles of the count. Without a members file the expected count
+is the sum of each feature's highest cell probability (a lower bound on the
+chance that any of its cells floods).
 """
 
 import html
@@ -34,6 +41,12 @@ from . import style as ST
 DEFAULT_BREAKS = (0.5, 1.0, 2.0)
 KINDS = ("buildings", "roads", "places")
 KIND_LABEL = {"buildings": "Buildings", "roads": "Roads", "places": "Places"}
+
+
+class Items(list):
+    """Per-feature results; .members holds the per-member results when the run kept its members:
+    {'cls': int8 [M, n] depth class or -1} for points / polygons, {'len': [M, n] flooded m} for lines."""
+    members = None
 
 
 def parse_breaks(text):
@@ -68,13 +81,18 @@ def depth_class(d, breaks, min_depth=0.0):
 class Surfaces(object):
     """The depth raster and its optional companions, read on the depth grid."""
 
-    def __init__(self, depth_path, p10_path=None, p90_path=None, prob_path=None):
+    def __init__(self, depth_path, p10_path=None, p90_path=None, prob_path=None, members_path=None):
         self.grid = R.grid_of(R.open_dataset(depth_path))
+        self.members = None
+        if members_path:
+            from . import members as MB
+            self.members = MB.Members(members_path)
         self.depth, _ = R.read_on_grid(depth_path, self.grid, 1, "near")
         self.p10 = self._opt(p10_path)
         self.p90 = self._opt(p90_path)
         self.prob = self._opt(prob_path)
-        self.paths = {"depth": depth_path, "p10": p10_path, "p90": p90_path, "prob": prob_path}
+        self.paths = {"depth": depth_path, "p10": p10_path, "p90": p90_path, "prob": prob_path,
+                      "members": members_path}
 
     def _opt(self, path):
         if not path:
@@ -99,6 +117,25 @@ class Surfaces(object):
             out[k] = v
         out["inside"] = inside
         return out
+
+
+def _member_classes(surf, rr, cc, owner, n, breaks, min_depth=0.0, min_share=0.0):
+    """Depth class of each feature in each member (-1 = not exposed), from the cells (rr, cc) that
+    belong to feature `owner`. Exposed: at least max(1, min_share x its cells) flooded."""
+    wet, dep = surf.members.at(rr, cc)
+    total = np.bincount(owner, minlength=n)
+    need = np.maximum(1.0, np.ceil(min_share * total))
+    out = np.full((wet.shape[0], n), -1, dtype="int8")
+    for m in range(wet.shape[0]):
+        w = wet[m] & (dep[m] > min_depth)
+        cnt = np.bincount(owner[w], minlength=n)
+        mx = np.full(n, np.nan)
+        if w.any():
+            t = np.full(n, -np.inf)
+            np.maximum.at(t, owner[w], dep[m][w].astype("float64"))
+            mx = np.where(np.isfinite(t), t, np.nan)
+        out[m] = depth_class(np.where(cnt >= need, mx, np.nan), breaks, min_depth)
+    return out
 
 
 def _ct(src_wkt, dst_wkt):
@@ -133,7 +170,7 @@ def _nan_stats(vals):
 
 # -- samplers -----------------------------------------------------------
 
-def sample_points(surf, wkts, crs_wkt):
+def sample_points(surf, wkts, crs_wkt, breaks=DEFAULT_BREAKS, min_depth=0.0):
     """Per point: depth, p10, p90, prob (NaN when outside / dry / no geometry).
     A multipoint uses its first point."""
     from osgeo import ogr
@@ -157,11 +194,15 @@ def sample_points(surf, wkts, crs_wkt):
     rr, cc = _xy_to_rc(surf.grid, np.where(ok, xs, surf.grid.gt[0] - 1e9), np.where(ok, ys, 0))
     s = surf.at(rr, cc)
     s["inside"] = s["inside"] & ok
-    return [{"depth_max": _f(s["depth"][i]), "depth_mean": _f(s["depth"][i]),
-             "p10_max": _f(s["p10"][i]) if s["p10"] is not None else None,
-             "p90_max": _f(s["p90"][i]) if s["p90"] is not None else None,
-             "prob_max": _f(s["prob"][i]) if s["prob"] is not None else None,
-             "inside": bool(s["inside"][i])} for i in range(n)]
+    out = Items({"depth_max": _f(s["depth"][i]), "depth_mean": _f(s["depth"][i]),
+                 "p10_max": _f(s["p10"][i]) if s["p10"] is not None else None,
+                 "p90_max": _f(s["p90"][i]) if s["p90"] is not None else None,
+                 "prob_max": _f(s["prob"][i]) if s["prob"] is not None else None,
+                 "inside": bool(s["inside"][i])} for i in range(n))
+    if getattr(surf, "members", None) is not None:
+        k = np.nonzero(ok)[0]
+        out.members = {"cls": _member_classes(surf, rr[k], cc[k], k, n, breaks, min_depth)}
+    return out
 
 
 def _f(v):
@@ -169,9 +210,11 @@ def _f(v):
     return v if math.isfinite(v) else float("nan")
 
 
-def sample_polygons(surf, wkts, crs_wkt):
+def sample_polygons(surf, wkts, crs_wkt, breaks=DEFAULT_BREAKS, min_depth=0.0, min_share=0.0):
     """Per footprint: deepest and mean depth of the touched cells, P10 / P90 /
-    probability maxima. Footprints that keep no cell use their centroid."""
+    probability maxima, share of its cells flooded. Footprints that keep no cell use their
+    centroid. min_share > 0: a footprint counts as flooded only when at least that share of its
+    cells is flooded."""
     from osgeo import gdal, ogr
     ogr.UseExceptions()
     grid = surf.grid
@@ -236,13 +279,33 @@ def sample_polygons(surf, wkts, crs_wkt):
         seen = seen | lone
     b = grid.bounds
     inside_c = (cent[:, 0] >= b[0]) & (cent[:, 0] <= b[2]) & (cent[:, 1] >= b[1]) & (cent[:, 1] <= b[3])
-    out = []
+    # the cells of every footprint (and the centroid cell of the lone ones)
+    cr, cc_ = np.nonzero(sel)
+    own = fid
+    if lone.any():
+        lr, lc = _xy_to_rc(grid, cent[lone, 0], cent[lone, 1])
+        cr = np.concatenate([cr, lr])
+        cc_ = np.concatenate([cc_, lc])
+        own = np.concatenate([own, np.nonzero(lone)[0]])
+    sv = surf.at(cr, cc_)["depth"]
+    wet_cells = np.bincount(own[np.isfinite(sv) & (sv > min_depth)], minlength=n)
+    all_cells = np.bincount(own, minlength=n)
+    share = np.where(all_cells > 0, wet_cells / np.maximum(all_cells, 1), 0.0)
+    if min_share > 0:
+        short = share < min_share
+        for k in ("depth", "p10", "p90"):
+            if stats[k] is not None:
+                stats[k] = np.where(short, np.nan, stats[k])
+    out = Items()
     for i in range(n):
         out.append({"depth_max": _f(stats["depth"][i]), "depth_mean": _f(stats["mean"][i]),
                     "p10_max": _f(stats["p10"][i]) if stats["p10"] is not None else None,
                     "p90_max": _f(stats["p90"][i]) if stats["p90"] is not None else None,
                     "prob_max": _f(stats["prob"][i]) if stats["prob"] is not None else None,
+                    "wet_share": float(share[i]),
                     "inside": bool(has[i] and (seen[i] or inside_c[i]))})
+    if getattr(surf, "members", None) is not None:
+        out.members = {"cls": _member_classes(surf, cr, cc_, own, n, breaks, min_depth, min_share)}
     return out
 
 
@@ -285,7 +348,7 @@ def sample_lines(surf, wkts, crs_wkt, breaks, min_depth=0.0):
                 lens.append(np.full(m, sl[k] / m))
                 owner.append(np.full(m, i, dtype="int64"))
             total[i] += float(sl.sum())
-    res = [{"length_m": float(total[i]), "inside": False} for i in range(n)]
+    res = Items({"length_m": float(total[i]), "inside": False} for i in range(n))
     if not mids:
         for r in res:
             r.update({"flooded_m": 0.0, "flooded_p10_m": None, "flooded_p90_m": None, "expected_m": None,
@@ -331,6 +394,11 @@ def sample_lines(surf, wkts, crs_wkt, breaks, min_depth=0.0):
         o[~np.isfinite(o)] = np.nan
         return o
     dmax, p90m, pm = mx(s["depth"]), mx(s["p90"]), mx(s["prob"])
+    res = Items(res)
+    if getattr(surf, "members", None) is not None:
+        wet, dep = surf.members.at(rr, cc)
+        res.members = {"len": np.stack([np.bincount(ow[w], weights=ln[w], minlength=n)
+                                        for w in (wet & (dep > min_depth))])}
     for i in range(n):
         res[i].update({"inside": bool(inside[i]), "flooded_m": float(best[i]),
                        "flooded_p10_m": None if lo is None else float(lo[i]),
@@ -374,11 +442,29 @@ def summarise_items(items, breaks, min_depth=0.0):
                 hi[c2] += 1
         if has_p and it.get("prob_max") is not None and math.isfinite(it["prob_max"]):
             expected += it["prob_max"]
-    return {"total": len(items), "inside": inside, "labels": labels,
-            "best": best.tolist(), "low": lo.tolist() if has_lo else None, "high": hi.tolist() if has_hi else None,
-            "flooded": int(best.sum()), "flooded_low": int(lo.sum()) if has_lo else None,
-            "flooded_high": int(hi.sum()) if has_hi else None,
-            "expected": expected if has_p else None}
+    out = {"total": len(items), "inside": inside, "labels": labels,
+           "best": best.tolist(), "low": lo.tolist() if has_lo else None, "high": hi.tolist() if has_hi else None,
+           "flooded": int(best.sum()), "flooded_low": int(lo.sum()) if has_lo else None,
+           "flooded_high": int(hi.sum()) if has_hi else None,
+           "expected": expected if has_p else None, "expected_method": "highest cell probability" if has_p else None}
+    mb = getattr(items, "members", None)
+    if mb is not None and "cls" in mb:
+        cls = mb["cls"]
+        exposed = cls >= 0
+        prob = exposed.mean(axis=0)
+        for it, p_ in zip(items, prob):
+            it["prob_exposed"] = float(p_)
+        tot = exposed.sum(axis=1)
+        byc = np.stack([(cls == c).sum(axis=1) for c in range(nc)], axis=1)
+        out.update({"members": int(cls.shape[0]), "member_counts": tot.tolist(),
+                    "flooded_p10_p50_p90": _pct(tot), "by_class_p10_p50_p90": [_pct(byc[:, c]) for c in range(nc)],
+                    "expected": float(prob.sum()), "expected_method": "ensemble members (any cell flooded)"})
+    return out
+
+
+def _pct(x):
+    x = np.asarray(x, dtype="float64")
+    return [float(np.percentile(x, q)) for q in (10, 50, 90)]
 
 
 def summarise_lines(items, breaks, min_depth=0.0):
@@ -394,19 +480,24 @@ def summarise_lines(items, breaks, min_depth=0.0):
     def tot(k):
         vals = [it[k] for it in items if it.get(k) is not None]
         return float(sum(vals)) / 1000.0 if vals else None
-    return {"total": len(items), "inside": sum(int(it["inside"]) for it in items), "labels": labels,
-            "length_km": sum(it["length_m"] for it in items) / 1000.0,
-            "best_km": (by / 1000.0).tolist(), "flooded_km": tot("flooded_m"),
-            "flooded_low_km": tot("flooded_p10_m"), "flooded_high_km": tot("flooded_p90_m"),
-            "expected_km": tot("expected_m"), "segments_flooded": sum(it["flooded"] for it in items)}
+    out = {"total": len(items), "inside": sum(int(it["inside"]) for it in items), "labels": labels,
+           "length_km": sum(it["length_m"] for it in items) / 1000.0,
+           "best_km": (by / 1000.0).tolist(), "flooded_km": tot("flooded_m"),
+           "flooded_low_km": tot("flooded_p10_m"), "flooded_high_km": tot("flooded_p90_m"),
+           "expected_km": tot("expected_m"), "segments_flooded": sum(it["flooded"] for it in items)}
+    mb = getattr(items, "members", None)
+    if mb is not None and "len" in mb:
+        km = mb["len"].sum(axis=1) / 1000.0
+        out.update({"members": int(km.size), "flooded_km_p10_p50_p90": _pct(km), "expected_km": float(km.mean())})
+    return out
 
 
 def assess(depth_path, layers, breaks=DEFAULT_BREAKS, min_depth=0.0, p10_path=None, p90_path=None,
-           prob_path=None, progress=None):
+           prob_path=None, progress=None, members_path=None, min_share=0.0):
     """layers: {kind: {'wkts': [...], 'crs': wkt, 'geom': 'point'|'polygon'|'line', 'names': [...]}}.
     Returns {'breaks', 'labels', 'surfaces', kind: {'items': [...], 'summary': {...}}}."""
-    surf = Surfaces(depth_path, p10_path, p90_path, prob_path)
-    out = {"breaks": list(breaks), "labels": class_labels(breaks), "min_depth": min_depth,
+    surf = Surfaces(depth_path, p10_path, p90_path, prob_path, members_path)
+    out = {"breaks": list(breaks), "labels": class_labels(breaks), "min_depth": min_depth, "min_share": min_share,
            "surfaces": {k: v for k, v in surf.paths.items() if v}}
     todo = [k for k in KINDS if k in layers and layers[k] and layers[k].get("wkts")]
     for i, kind in enumerate(todo):
@@ -418,7 +509,10 @@ def assess(depth_path, layers, breaks=DEFAULT_BREAKS, min_depth=0.0, p10_path=No
             items = sample_lines(surf, L["wkts"], L.get("crs", ""), breaks, min_depth)
             summ = summarise_lines(items, breaks, min_depth)
         else:
-            items = (sample_polygons if geom == "polygon" else sample_points)(surf, L["wkts"], L.get("crs", ""))
+            if geom == "polygon":
+                items = sample_polygons(surf, L["wkts"], L.get("crs", ""), breaks, min_depth, min_share)
+            else:
+                items = sample_points(surf, L["wkts"], L.get("crs", ""), breaks, min_depth)
             summ = summarise_items(items, breaks, min_depth)
         names = L.get("names")
         if names:
@@ -487,21 +581,44 @@ def write_report(path, res, title="Flood exposure", facts=None, top=25):
             continue
         s = res[kind]["summary"]
         if res[kind]["geom"] == "line":
-            v, sm = f"{_n(s['flooded_km'], 1)} km", _range(s["flooded_low_km"], s["flooded_high_km"], 1)
-            sm = (f"P10-P90 depth: {sm} km; " if sm else "") + f"of {_n(s['length_km'], 1)} km"
+            v = f"{_n(s['flooded_km'], 1)} km"
+            if s.get("flooded_km_p10_p50_p90"):
+                q = s["flooded_km_p10_p50_p90"]
+                sm = f"ensemble P10-P90: {_range(q[0], q[2], 1)} km; "
+            else:
+                r = _range(s["flooded_low_km"], s["flooded_high_km"], 1)
+                sm = f"P10-P90 depth rasters: {r} km; " if r else ""
+            sm += f"of {_n(s['length_km'], 1)} km"
             name = "Roads flooded"
         else:
             v = _n(s["flooded"])
-            r = _range(s["flooded_low"], s["flooded_high"])
-            sm = (f"P10-P90 depth: {r}; " if r else "") + f"of {_n(s['inside'])} in the area"
+            if s.get("flooded_p10_p50_p90"):
+                q = s["flooded_p10_p50_p90"]
+                sm = f"ensemble P10-P90: {_range(q[0], q[2])}; "
+            else:
+                r = _range(s["flooded_low"], s["flooded_high"])
+                sm = f"P10-P90 depth rasters: {r}; " if r else ""
+            sm += f"of {_n(s['inside'])} in the area"
             name = f"{KIND_LABEL[kind]} flooded"
         h.append(f"<div class='kpi'><b>{html.escape(v)}</b><span>{html.escape(name)}</span>"
                  f"<small>{html.escape(sm)}</small></div>")
     h.append("</div>")
-    h.append("<div class='note'>Counts use the deepest cell under each feature (buildings: every cell the "
-             "footprint touches). The P10 and P90 columns repeat the count with the low- and high-case depth "
-             "rasters of the uncertainty ensemble: a bracket on the spread, not a percentile of the count. "
-             "<i>Expected</i> is the sum of flood probabilities (for roads, probability-weighted length).</div>")
+    ens = any(res[k]["summary"].get("members") for k in KINDS if k in res)
+    share = res.get("min_share") or 0.0
+    rule = (f"at least {100 * share:g} % of the cells under it flooded" if share > 0
+            else "any cell under it flooded (buildings: every cell the footprint touches)")
+    if ens:
+        h.append("<div class='note'>A feature counts as flooded with " + rule + "; its depth class is the deepest "
+                 "of those cells. <i>Ensemble P10 / P50 / P90</i>: the count in each of the "
+                 f"{max(res[k]['summary'].get('members') or 0 for k in KINDS if k in res)} uncertainty members, "
+                 "counted on its own, then its 10th, 50th and 90th percentiles. <i>Expected</i>: the sum over "
+                 "features of the share of members in which each is flooded (for roads, the mean flooded "
+                 "length).</div>")
+    else:
+        h.append("<div class='note'>A feature counts as flooded with " + rule + ". The P10 and P90 columns "
+                 "repeat the count with the low- and high-case depth rasters of the uncertainty ensemble: a "
+                 "bracket on the spread, not a percentile of the count (the run kept no ensemble members). "
+                 "<i>Expected</i> is the sum of each feature's highest cell probability, a lower bound.</div>")
     no = 0
     for kind in KINDS:
         if kind not in res:
@@ -527,21 +644,41 @@ def write_report(path, res, title="Flood exposure", facts=None, top=25):
                      f"flood; network length {_n(s['length_km'], 1)} km"
                      + (f"; {'; '.join(extra)}" if extra else "") + ".</p>")
         else:
-            h.append(bars_svg(labels, s["best"], s["low"], s["high"]))
-            if s["low"] is not None and s["high"] is not None:
-                h.append("<p class='sub'>Bars: count with depth.tif. Orange: from the low-case (P10 depth) to the "
-                         "high-case (P90 depth) count.</p>")
-            hdr = "<tr><th>Depth class</th><th>Count</th>" + (
-                "<th>Low (P10 depth)</th><th>High (P90 depth)</th>" if has_unc else "") + "</tr>"
+            bc = s.get("by_class_p10_p50_p90")
+            if bc:
+                h.append(bars_svg(labels, s["best"], [q[0] for q in bc], [q[2] for q in bc]))
+                h.append("<p class='sub'>Bars: count with depth.tif. Orange: ensemble P10 to P90 of the count.</p>")
+                hdr = ("<tr><th>Depth class</th><th>Count</th><th>Ensemble P10</th><th>P50</th><th>P90</th>"
+                       "<th>P10 / P90 depth rasters</th></tr>")
+            else:
+                h.append(bars_svg(labels, s["best"], s["low"], s["high"]))
+                if s["low"] is not None and s["high"] is not None:
+                    h.append("<p class='sub'>Bars: count with depth.tif. Orange: from the low-case (P10 depth) to "
+                             "the high-case (P90 depth) count.</p>")
+                hdr = "<tr><th>Depth class</th><th>Count</th>" + (
+                    "<th>Low (P10 depth)</th><th>High (P90 depth)</th>" if has_unc else "") + "</tr>"
             h.append("<table class='grid'>" + hdr)
             for i, lab in enumerate(labels):
-                h.append(f"<tr><td>{html.escape(lab)}</td><td>{_n(s['best'][i])}</td>"
-                         + (f"<td>{_n(s['low'][i]) if s['low'] else '-'}</td>"
-                            f"<td>{_n(s['high'][i]) if s['high'] else '-'}</td>" if has_unc else "") + "</tr>")
-            h.append(f"<tr><td><b>Flooded</b></td><td><b>{_n(s['flooded'])}</b></td>"
-                     + (f"<td>{_n(s['flooded_low'])}</td><td>{_n(s['flooded_high'])}</td>" if has_unc else "")
-                     + "</tr></table>")
-            ex = f"; expected {_n(s['expected'], 1)} (sum of flood probabilities)" if s["expected"] is not None else ""
+                if bc:
+                    h.append(f"<tr><td>{html.escape(lab)}</td><td>{_n(s['best'][i])}</td><td>{_n(bc[i][0])}</td>"
+                             f"<td>{_n(bc[i][1])}</td><td>{_n(bc[i][2])}</td>"
+                             f"<td>{_range(s['low'][i] if s['low'] else None, s['high'][i] if s['high'] else None)}"
+                             "</td></tr>")
+                else:
+                    h.append(f"<tr><td>{html.escape(lab)}</td><td>{_n(s['best'][i])}</td>"
+                             + (f"<td>{_n(s['low'][i]) if s['low'] else '-'}</td>"
+                                f"<td>{_n(s['high'][i]) if s['high'] else '-'}</td>" if has_unc else "") + "</tr>")
+            if bc:
+                q = s["flooded_p10_p50_p90"]
+                h.append(f"<tr><td><b>Flooded</b></td><td><b>{_n(s['flooded'])}</b></td><td>{_n(q[0])}</td>"
+                         f"<td>{_n(q[1])}</td><td>{_n(q[2])}</td>"
+                         f"<td>{_range(s['flooded_low'], s['flooded_high'])}</td></tr></table>")
+            else:
+                h.append(f"<tr><td><b>Flooded</b></td><td><b>{_n(s['flooded'])}</b></td>"
+                         + (f"<td>{_n(s['flooded_low'])}</td><td>{_n(s['flooded_high'])}</td>" if has_unc else "")
+                         + "</tr></table>")
+            ex = (f"; expected {_n(s['expected'], 1)} ({s.get('expected_method')})"
+                  if s["expected"] is not None else "")
             h.append(f"<p class='sub'>{_n(s['inside'])} of {_n(s['total'])} features lie in the analysis area"
                      f"{ex}.</p>")
             named = [it for it in res[kind]["items"] if it.get("flooded") and it.get("name")]
@@ -551,7 +688,7 @@ def write_report(path, res, title="Flood exposure", facts=None, top=25):
                          "<table class='grid'><tr><th>Name</th><th>Depth (m)</th>"
                          + ("<th>P10-P90 (m)</th>" if has_unc else "") + "<th>Probability</th></tr>")
                 for it in named[:top]:
-                    pr = it.get("prob_max")
+                    pr = it.get("prob_exposed", it.get("prob_max"))
                     h.append(f"<tr><td>{html.escape(it['name'])}</td><td>{_n(it['depth_max'], 2)}</td>"
                              + (f"<td>{_range(it.get('p10_max'), it.get('p90_max'), 2)}</td>" if has_unc else "")
                              + f"<td>{'-' if pr is None else _n(pr * 100, 0) + ' %'}</td></tr>")
@@ -572,7 +709,8 @@ def companions(depth_path):
     import os
     d = os.path.dirname(os.path.abspath(depth_path))
     out = {}
-    for key, name in (("p10", "depth_p10.tif"), ("p90", "depth_p90.tif"), ("prob", "flood_probability.tif")):
+    for key, name in (("p10", "depth_p10.tif"), ("p90", "depth_p90.tif"), ("prob", "flood_probability.tif"),
+                      ("members", "ensemble_members.npz")):
         p = os.path.join(d, name)
         out[key] = p if os.path.exists(p) else None
     return out

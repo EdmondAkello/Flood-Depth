@@ -96,6 +96,10 @@ def main():
           str(sp))
     wet = np.isfinite(W) & (W <= 3.0)
     check("at 3 m only bowl A is wet", wet[15, 15] and not wet[15, 45] and not wet[15, 30])
+    se = LK.spill_ensemble(z, seeds, [tgt], g, 0.3, 0.0, members=30, rng_seed=5)
+    check("spill level under DEM error: centred near the sill, spread of the order of the error",
+          abs(np.nanmedian(se) - 4.5) < 0.4 and 0.05 < np.nanstd(se) < 0.6, f"median {np.nanmedian(se):.2f}, "
+          f"sd {np.nanstd(se):.2f}")
 
     print("\n3. Curves")
     curve = LK.Curve(W, z, CELL * CELL)
@@ -142,7 +146,7 @@ def main():
                          layers={"roads": {"wkts": [road], "crs": S.utm_wkt(), "geom": "line"},
                                  "buildings": {"wkts": [house_a, house_b], "crs": S.utm_wkt(), "geom": "polygon",
                                                "names": ["A house", "B house"]}},
-                         target_volume=0.0001)
+                         target_volume=0.0001, spill_members=8, sigma_dem=0.2)
     info = LK.run_lake(opt)
     check("three levels with growing area and volume",
           [r["level"] for r in info["levels"]] == [1.0, 3.0, 5.0]
@@ -150,6 +154,9 @@ def main():
     sp = info["spill"][0]
     check("spill to lake B: 4.5 m, volume from the start given", abs(sp["level"] - 4.5) < 1e-6
           and sp["volume_from_start_mcm"] > 0, f"{sp['level']}")
+    check("spill level band under DEM error in the result and the report",
+          sp.get("reached_share") == 1.0 and sp["level_p10"] <= sp["level_p90"]
+          and info["spill_ensemble"]["members"] == 8, str({k: sp.get(k) for k in ("level_p10", "level_p90")}))
     b = info["features"]["buildings"]["items"]
     check("house in bowl A floods first, house in bowl B at the spill level",
           b[0]["first_level"] < 1.0 and abs(b[1]["first_level"] - 4.5) < 1e-6, str([x["first_level"] for x in b]))

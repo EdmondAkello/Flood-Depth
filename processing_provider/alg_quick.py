@@ -107,7 +107,7 @@ class QuickFloodDepthAlgorithm(FloodDepthAlgorithm):
             "METHOD", "Depth method", ["Flood-edge elevation on the DEM (FwDET)",
                                        "Flood-edge height on a HAND raster"], defaultValue=0))
         self.addParameter(QgsProcessingParameterRasterLayer("HAND", "HAND raster (HAND method)", optional=True))
-        self.number("MEMBERS", "Uncertainty ensemble members (0 = off)", "int", 20, 0, 200)
+        self.number("MEMBERS", "Uncertainty ensemble members (0 = off)", "int", 50, 0, 200)
         self.number("DEM_SIGMA", "DEM vertical error, 1 sigma (m; 0 = from the DEM name)", "double", 0.0, 0.0, 50.0)
         self.addParameter(QgsProcessingParameterBoolean(
             "SCENE3D", "Interactive 3D scene (scene3d.html: terrain, image and the water by depth)", defaultValue=True))

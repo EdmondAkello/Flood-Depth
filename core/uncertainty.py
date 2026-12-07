@@ -97,7 +97,10 @@ def correlated_noise(shape, sigma, corr_cells, rng):
     kx = np.fft.rfftfreq(fc).astype("float32")[None, :]
     h = np.exp(np.float32(-2.0 * math.pi ** 2 * corr_cells ** 2) * (kx ** 2 + ky ** 2))
     f = A.irfft2(A.rfft2(white) * h, s=(fr, fc))[:rows, :cols]
-    sd = float(f.std())
+    # the field's theoretical standard deviation (filtered unit white noise: mean of |H|^2 over the full
+    # spectrum), not the sample one: a window smaller than the correlation length varies less than the field
+    kx_full = np.fft.fftfreq(fc).astype("float32")[None, :]
+    sd = math.sqrt(float(np.mean(np.exp(np.float32(-4.0 * math.pi ** 2 * corr_cells ** 2) * (kx_full ** 2 + ky ** 2)))))
     if sd <= 0:
         return np.zeros(shape, "float32")
     return (np.float32(sigma / sd) * f).astype("float32")
@@ -187,7 +190,7 @@ def shift_edge(mask, valid, k):
     return mask & ~C.dilate(~mask, -k)
 
 
-def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m=150.0,
+def run_ensemble(dem, valid, grid, base_flood, members=50, sigma_dem=2.0, corr_m=150.0,
                  sigma_erosion=1.0, erosion=None, frac_options=None, edge_shift=1,
                  other_water=None, seed=42, surface_kwargs=None, depth_base=None,
                  seed_mask=None, max_cells=2_000_000, method_cv=True, progress=None):
@@ -271,7 +274,7 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
         return fl, np.nan_to_num(d, nan=0.0).astype("float32")
 
     nthreads = A.workers(members)
-    store = []
+    store, store_wet = [], []
     wet = np.zeros(shape, dtype="uint16")
     areas, means, vols, failed = [], [], [], 0
     ca = cx * cy
@@ -287,6 +290,7 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
             return
         fl, dd = res
         store.append(dd)
+        store_wet.append(fl)
         wet[...] += fl.astype("uint16")
         n = int(fl.sum())
         areas.append(n * ca / 1e6)
@@ -311,7 +315,8 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
         prob = expand(prob, f, full_shape)
         q = np.stack([expand(x, f, full_shape) for x in q])
         v = valid[win] & np.isfinite((depth_base if depth_base is not None else dem)[win])
-    full = {}
+    full = {"members": {"wet": store_wet, "depth": store, "r0": r0, "c0": c0, "f": f,
+                        "full_shape": full_shape, "seed": seed}}
     for name, arr in (("prob", prob), ("p10", q[0]), ("p50", q[1]), ("p90", q[2])):
         a = np.full(dem.shape, np.nan, dtype="float32")
         a[win] = arr
@@ -329,6 +334,7 @@ def run_ensemble(dem, valid, grid, base_flood, members=20, sigma_dem=2.0, corr_m
                "extent_perturbation": "threshold band + area fraction" if fo else f"edge shift +-{edge_shift} cell(s)",
                "area_km2_p10_p50_p90": pct(areas), "mean_depth_m_p10_p50_p90": pct(means),
                "volume_m3_p10_p50_p90": pct(vols), "seed": seed, "coarsening": f,
+               "member_areas_km2": [round(a, 4) for a in areas], "member_volumes_m3": [round(v, 1) for v in vols],
                "method_sd_m": m_sd, "method_block_m": m_block * cx, "method_cv_cells": m_n,
                "threads": nthreads, "accelerator": A.describe()}
     return full, summary

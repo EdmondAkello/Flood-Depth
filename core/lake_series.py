@@ -64,6 +64,28 @@ def shoreline_level(z, water, valid=None, edge_exclude=None):
     return float(p50), float(p10), float(p90), int(v.size)
 
 
+def level_ensemble(z, masks, grid, sigma, corr_m=150.0, members=50, seed=42, edge_exclude=None):
+    """Shoreline level of every mask under DEM error: [members, dates] array.
+
+    Each member adds one spatially correlated error field (standard deviation
+    sigma, correlation length corr_m) to the DEM and re-reads the median
+    waterline level of every date on it. The same field serves every date of
+    a member, as one DEM serves the whole series, so a level change carries
+    only the part of the error that differs between the two shorelines. A
+    constant offset of the whole DEM (datum, bias) is not in it: it moves
+    every level alike and cancels in changes."""
+    from . import uncertainty as U
+    rng = np.random.default_rng(seed)
+    corr_cells = corr_m / max(grid.cell_x, 1e-9)
+    out = np.full((members, len(masks)), np.nan)
+    for k in range(members):
+        zk = z + U.correlated_noise(z.shape, sigma, corr_cells, rng)
+        for j, m in enumerate(masks):
+            if m.any():
+                out[k, j] = shoreline_level(zk, m, edge_exclude=edge_exclude)[0]
+    return out
+
+
 def dem_water_surface(z, water, min_share=0.2):
     """The flat water surface a DEM holds inside a lake (its level on the day the DEM was made), or None.
 
@@ -164,10 +186,13 @@ def _parse_date(text):
 
 
 def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, max_level=None, altimetry=None,
-                    altimetry_days=10, cell=0.0, title=None, progress=None):
+                    altimetry_days=10, cell=0.0, title=None, progress=None, members=50, sigma_dem=None,
+                    corr_m=150.0, seed=42):
     """extents: [(date 'YYYY-MM-DD', {'wkts', 'crs'} or {'mask': path, 'values': (1, 2)})], any order.
+    members: DEM-error ensemble of the shoreline levels (0 = off); sigma_dem None = preset from the DEM name.
     Returns the info dict; writes lake_series.csv, lake_series.html and lake_series.gpkg."""
     from . import dem as DM
+    rng_seed = int(seed)                       # `seed` is reused below for the fill's seed cells
     prog = progress or (lambda f, m: None)
     os.makedirs(out_dir, exist_ok=True)
     if len(extents) < 1:
@@ -257,6 +282,19 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
                 row["altimetry"] = near[1]
                 row["altimetry_date"] = near[0].isoformat()
         rows.append(row)
+    ens = None
+    if members and members > 0:
+        from . import uncertainty as U
+        sig = sigma_dem if sigma_dem else U.dem_sigma_from_name(dem_paths[0] if dem_paths else "")[0]
+        prog(0.6, f"Level ensemble ({members} members, DEM error {sig:g} m)")
+        ens = level_ensemble(z, masks, grid, sig, corr_m, members, rng_seed, edge)
+        for j, r in enumerate(rows):
+            col = ens[:, j]
+            if np.isfinite(col).any():
+                r["level_p10"], r["level_p50"], r["level_p90"] = [float(x) for x in np.nanpercentile(col, [10, 50, 90])]
+                d = col - ens[:, 0]
+                if np.isfinite(d).any():
+                    r["d_level_p10"], r["d_level_p90"] = [float(x) for x in np.nanpercentile(d, [10, 90])]
     v0 = rows[0]["volume_mcm"]
     for r in rows:
         r["d_volume_mcm"] = r["volume_mcm"] - v0 if math.isfinite(r["volume_mcm"]) and math.isfinite(v0) else float("nan")
@@ -264,6 +302,11 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
         r["d_area_km2"] = r["area_km2"] - rows[0]["area_km2"]
     info = {"title": title or "Lake level from mapped extents", "rows": rows, "notes": notes, "dem": dem_paths,
             "grid": {"cols": grid.cols, "rows": grid.rows, "cell_m": grid.cell_x}, "warnings": []}
+    if ens is not None:
+        info["level_ensemble"] = {"members": int(members), "sigma_dem_m": float(sig), "corr_m": float(corr_m),
+                                  "seed": rng_seed, "levels": ens.tolist(),
+                                  "method": "correlated DEM error added per member, one field for all dates; "
+                                            "median waterline level per date"}
     info["dem_water_surface"] = dem_surface
     pairs = [r for r in rows if "altimetry" in r and math.isfinite(r["shore_level"])]
     good = [r for r in pairs if not r["at_dem_surface"] and not r["inconsistent"]]
@@ -293,7 +336,8 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
     with open(outs["csv"], "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         cols = ["date", "area_km2", "shore_level", "shore_p10", "shore_p90", "shore_n", "area_level", "volume_mcm",
-                "d_level_m", "d_area_km2", "d_volume_mcm", "altimetry", "altimetry_date"]
+                "d_level_m", "d_area_km2", "d_volume_mcm", "altimetry", "altimetry_date", "level_p10", "level_p90",
+                "d_level_p10", "d_level_p90"]
         w.writerow(cols)
         for r in rows:
             w.writerow([("" if r.get(c) is None else (f"{r[c]:.4f}" if isinstance(r[c], float) else r[c])) for c in cols])
@@ -318,6 +362,7 @@ def _n(v, nd=2):
 
 
 def write_series_report(path, info, z, grid, masks):
+    ens = info.get("level_ensemble")
     from . import report as RP
     from .series import _line_svg
     rows = info["rows"]
@@ -360,15 +405,27 @@ def write_series_report(path, info, z, grid, masks):
                  + "</div></section>")
         no += 1
     h.append(f"<section class='card keep'><h2><span class='no'>{no}</span>Dates</h2><table class='grid'><tr>"
-             "<th>Date</th><th>Area (km²)</th><th>Shoreline level (m)</th><th>P10-P90 (m)</th><th>Area-matched level (m)"
-             "</th><th>Volume change (Mm³)</th>" + ("<th>Altimetry (m)</th>" if "altimetry_offset_m" in info else "")
-             + "</tr>")
+             "<th>Date</th><th>Area (km²)</th><th>Shoreline level (m)</th><th>Along the shore P10-P90 (m)</th>"
+             + ("<th>DEM error P10-P90 (m)</th><th>Change since first, P10-P90 (m)</th>" if ens else "")
+             + "<th>Area-matched level (m)</th><th>Volume change (Mm³)</th>"
+             + ("<th>Altimetry (m)</th>" if "altimetry_offset_m" in info else "") + "</tr>")
     for r in rows:
         h.append(f"<tr><td>{r['date']}</td><td>{_n(r['area_km2'], 3)}</td><td>{_n(r['shore_level'])}</td>"
-                 f"<td>{_n(r['shore_p10'])} - {_n(r['shore_p90'])}</td><td>{_n(r['area_level'])}</td>"
-                 f"<td>{_n(r['d_volume_mcm'], 2)}</td>"
+                 f"<td>{_n(r['shore_p10'])} - {_n(r['shore_p90'])}</td>"
+                 + (f"<td>{_n(r.get('level_p10'))} - {_n(r.get('level_p90'))}</td>"
+                    f"<td>{_n(r.get('d_level_p10'))} - {_n(r.get('d_level_p90'))}</td>" if ens else "")
+                 + f"<td>{_n(r['area_level'])}</td><td>{_n(r['d_volume_mcm'], 2)}</td>"
                  + (f"<td>{_n(r.get('altimetry'))}</td>" if "altimetry_offset_m" in info else "") + "</tr>")
-    h.append("</table></section>")
+    h.append("</table>")
+    if ens:
+        h.append(f"<div class='note'>Along the shore: the spread of the waterline heights around the lake on the "
+                 f"DEM (local DEM error, wind set-up, mis-mapped shore). DEM error: the median level in "
+                 f"{ens['members']} members, each with a spatially correlated DEM error of {ens['sigma_dem_m']:g} m "
+                 f"({ens['corr_m']:g} m correlation, seed {ens['seed']}); one error field serves all dates, so the "
+                 "change since the first date carries only the part that differs between the shorelines. A constant "
+                 "offset of the whole DEM is not included: it moves every level alike (see the altimetry "
+                 "offset).</div>")
+    h.append("</section>")
     no += 1
     # map: shorelines by date over the relief
     allm = np.zeros(z.shape, bool)

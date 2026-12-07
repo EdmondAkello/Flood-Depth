@@ -16,7 +16,10 @@ def main():
     print("\n1. Correlated noise")
     rng = np.random.default_rng(0)
     n = U.correlated_noise((400, 400), 2.0, 10.0, rng)
-    check("standard deviation = sigma", abs(n.std() - 2.0) < 0.05, f"{n.std():.3f}")
+    check("standard deviation = sigma (one field)", abs(n.std() - 2.0) < 0.15, f"{n.std():.3f}")
+    pt = [U.correlated_noise((80, 80), 2.0, 50.0, rng)[40, 40] for _ in range(300)]
+    check("sigma holds at a point even when the window is smaller than the correlation length",
+          abs(np.std(pt) - 2.0) < 0.2, f"{np.std(pt):.3f}")
     c1 = np.corrcoef(n[:, :-5].ravel(), n[:, 5:].ravel())[0, 1]
     c2 = np.corrcoef(n[:, :-60].ravel(), n[:, 60:].ravel())[0, 1]
     check("correlated at short lag, not at long lag", c1 > 0.8 and abs(c2) < 0.2, f"r(5)={c1:.2f}, r(60)={c2:.2f}")

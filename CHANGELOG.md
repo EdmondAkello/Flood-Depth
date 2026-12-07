@@ -2,6 +2,42 @@
 
 All notable changes to FloodDepth are recorded here.
 
+## [Unreleased]
+
+Statistics for reporting the results: ensembles counted member by member, recorded runs, and new benchmarks.
+
+### Added
+- **Ensemble members kept**: an uncertainty run writes `ensemble_members.npz`. It holds every member's wet mask and
+  depth, the window and the seed. `run.json` gives the per-member area and volume.
+- **Exposure counted member by member**:
+  - each building, road or place is tested in every member; `fd_p_exp` is the share of members in which it is
+    flooded;
+  - the report gives the ensemble P10 / P50 / P90 of every count;
+  - the expected count is the sum of the member probabilities;
+  - optional minimum share of a footprint that must be flooded (`fd_wetshr`).
+- **Run record**: `run.json` records the software versions (FloodDepth, Python, NumPy, GDAL, SciPy, QGIS), the
+  machine (CPU, cores, RAM) and the analysis grid.
+- **Lake level from mapped extents**: a DEM-error ensemble of the shoreline levels (default 50 members). It gives
+  P10-P90 for each level and for the change since the first date; one error field per member serves all dates.
+- **Lake and reservoir levels**: spill levels under DEM error (default 20 members), P10-P90 in the report.
+- **Warning** when the best-estimate volume lies outside the ensemble's P10-P90. Depths cut at zero bias the
+  members of a shallow flood upward.
+- **Benchmarks**:
+  - `benchmarks/ensemble_stats.py`: convergence over 20 / 50 / 100 / 200 members and three seeds, and
+    sensitivity to DEM sigma and correlation length;
+  - `benchmarks/sen1floods11_holdout.py`: leave-one-event-out test of the tuned Sentinel-2 settings.
+
+### Changed
+- **Default ensemble size 50** (was 20). 20 members lost 3-7 points of P10-P90 coverage and moved the median volume
+  by 4-6 % between seeds (DOCUMENTATION § 9.6).
+- **Correlated DEM error** is scaled to its theoretical standard deviation. The sample one fell short when the
+  window was smaller than the correlation length.
+- **Documentation**:
+  - § 9.2 Sen1Floods11 tables rerun with the current classifier (Sentinel-2 CSI 0.759; 0.737 was 0.4.1), plus the
+    hold-out results;
+  - § 9.4 case studies rerun with 100 members;
+  - new § 9.6 on ensemble size and error model.
+
 ## [0.7.0] — 2026-12-03
 
 The 0.6 and 0.7 features in one release.

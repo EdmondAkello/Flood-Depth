@@ -377,7 +377,10 @@ def main(in_qgis=False):
     po = context_layer(rx["PLACES_OUT"])
     check("exposure: places keep their name field", [f["name"] for f in po.getFeatures()] == ["Health centre"])
     with open(rx["REPORT"], encoding="utf-8") as fh:
-        check("exposure summary written", "High (P90 depth)" in fh.read())
+        rep = fh.read()
+        check("exposure summary written, ensemble counts from the members", "Ensemble P10" in rep)
+    check("exposure: per-feature probability across the members",
+          any(f["fd_p_exp"] is not None for f in bo.getFeatures() if f["fd_flooded"] == 1))
     del bo, po, bl, feats
 
     print("\n10d. KMZ for Google Earth")

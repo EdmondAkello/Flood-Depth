@@ -326,6 +326,25 @@ def spill(W_seed, z, target, max_level=None):
     return {"level": S, "row": int(rr[order[k]]), "col": int(cc[order[k]]), "reached": True, "cells": int(rr.size)}
 
 
+def spill_ensemble(zb, seed, targets, grid, sigma, corr_m=150.0, members=20, rng_seed=42, max_level=None):
+    """Spill level of each target under DEM error: [members, targets] array (NaN: not reached).
+
+    Each member adds one correlated DEM error field to the terrain and refills
+    from the seed; the spill level is the lowest fill level on the target."""
+    from . import uncertainty as U
+    rng = np.random.default_rng(rng_seed)
+    out = np.full((members, len(targets)), np.nan)
+    corr_cells = corr_m / max(grid.cell_x, 1e-9)
+    for k in range(members):
+        zk = zb + U.correlated_noise(zb.shape, sigma, corr_cells, rng)
+        Wk = fill_level(zk, seed & np.isfinite(zk), max_level=max_level)
+        for j, t in enumerate(targets):
+            tw = Wk[t & np.isfinite(zk)]
+            if tw.size and np.isfinite(tw).any():
+                out[k, j] = float(np.nanmin(tw))
+    return out
+
+
 def edge_mask(z):
     valid = np.isfinite(z)
     e = np.zeros(z.shape, bool)
@@ -386,7 +405,8 @@ class LakeOptions(object):
                  curve_step=None, aoi_wkts=None, aoi_crs=None, barrier_wkts=None, barrier_crs=None, barrier_crests=None,
                  barrier_default_crest=None, bed_path=None, bed_mode="elevation", bed_ref_level=None,
                  target_wkts=None, target_crs=None, target_names=None, edge_spill=False, layers=None,
-                 depth_rasters="top", title=None, cell=0.0, target_volume=None, target_area=None):
+                 depth_rasters="top", title=None, cell=0.0, target_volume=None, target_area=None,
+                 spill_members=0, sigma_dem=None, corr_m=150.0, rng_seed=42):
         self.dem_paths = list(dem_paths) if isinstance(dem_paths, (list, tuple)) else [dem_paths]
         self.seed_wkts, self.seed_crs = list(seed_wkts or []), seed_crs
         self.out_dir = out_dir
@@ -405,6 +425,7 @@ class LakeOptions(object):
         self.title = title
         self.cell = cell
         self.target_volume, self.target_area = target_volume, target_area
+        self.spill_members, self.sigma_dem, self.corr_m, self.rng_seed = spill_members, sigma_dem, corr_m, rng_seed
 
 
 def _bounds_of(wkts, crs_wkt):
@@ -644,6 +665,20 @@ def run_lake(opt, progress=None, log=None):
         if x is not None:
             sp_rows.append((x, y, {"target": name, "level": s["level"], "rise_m": row.get("rise_m"),
                                    "vol_mcm": row.get("volume_from_start_mcm")}))
+    if targets and opt.spill_members and opt.spill_members > 0:
+        from . import uncertainty as U
+        sig = opt.sigma_dem or U.dem_sigma_from_name(opt.dem_paths[0] if opt.dem_paths else "")[0]
+        prog(0.78, f"Spill levels under DEM error ({opt.spill_members} members, {sig:g} m)")
+        se = spill_ensemble(zb, seed, [m for _, m in targets], grid, sig, opt.corr_m, int(opt.spill_members),
+                            opt.rng_seed, max_level=top)
+        info["spill_ensemble"] = {"members": int(opt.spill_members), "sigma_dem_m": float(sig),
+                                  "corr_m": float(opt.corr_m), "seed": int(opt.rng_seed), "levels": se.tolist()}
+        for j, row in enumerate(info["spill"]):
+            col = se[:, j]
+            row["reached_share"] = float(np.isfinite(col).mean())
+            if np.isfinite(col).any():
+                row["level_p10"], row["level_p50"], row["level_p90"] = [float(x) for x in
+                                                                        np.nanpercentile(col, [10, 50, 90])]
     if sp_rows:
         spec = [("target", "s"), ("level", "r"), ("rise_m", "r"), ("vol_mcm", "r")]
         _write_points(gpkg, "spill_points", grid, sp_rows, spec)
@@ -859,20 +894,27 @@ def write_report(path, info, W, ground, bed, grid, levels):
     if info["spill"]:
         no += 1
         h.append(f"<section class='card keep'><h2><span class='no'>{no}</span>Spill levels</h2><table class='grid'>"
-                 "<tr><th>Towards</th><th>Spill level (m)</th><th>Rise (m)</th><th>Volume to the sill (Mm³)</th>"
-                 "<th>Area at the sill (km²)</th></tr>")
+                 "<tr><th>Towards</th><th>Spill level (m)</th>"
+                 + ("<th>DEM error P10-P90 (m)</th>" if info.get("spill_ensemble") else "")
+                 + "<th>Rise (m)</th><th>Volume to the sill (Mm³)</th><th>Area at the sill (km²)</th></tr>")
+        se = info.get("spill_ensemble")
         for s in info["spill"]:
             if s["reached"]:
                 over = " (over a barrier)" if s.get("over_barrier") else ""
-                h.append(f"<tr><td>{html.escape(s['target'])}{over}</td><td>{s['level']:.2f}</td><td>{_n(s.get('rise_m'))}"
-                         f"</td><td>{_n(s.get('volume_from_start_mcm'), 3)}</td><td>{_n(s.get('area_km2'), 3)}</td></tr>")
+                band = (f"<td>{_n(s.get('level_p10'))} - {_n(s.get('level_p90'))}</td>" if se else "")
+                h.append(f"<tr><td>{html.escape(s['target'])}{over}</td><td>{s['level']:.2f}</td>{band}"
+                         f"<td>{_n(s.get('rise_m'))}</td><td>{_n(s.get('volume_from_start_mcm'), 3)}</td>"
+                         f"<td>{_n(s.get('area_km2'), 3)}</td></tr>")
             else:
-                h.append(f"<tr><td>{html.escape(s['target'])}</td><td colspan='4'>not reached below "
+                h.append(f"<tr><td>{html.escape(s['target'])}</td><td colspan='{5 if se else 4}'>not reached below "
                          f"{info['max_level']:.2f} m</td></tr>")
         h.append("</table><p class='sub'>The spill level is the lowest water level at which the water body connects "
                  "to the target; the point marks the sill (spill_points in lake_levels.gpkg). The volume and area are "
                  "the water body's just below the sill, from the start level, without inflow, evaporation or outflow."
-                 "</p></section>")
+                 + (f" DEM error: the spill level in {se['members']} members, each with a correlated DEM error of "
+                    f"{se['sigma_dem_m']:g} m ({se['corr_m']:g} m correlation, seed {se['seed']}); a sill is a single "
+                    "low point, so its level carries the full DEM error, unlike a level averaged along a shoreline."
+                    if se else "") + "</p></section>")
     for kind, f in (info.get("features") or {}).items():
         no += 1
         label = {"buildings": "Buildings", "roads": "Roads", "places": "Places"}.get(kind, kind.title())

@@ -159,6 +159,48 @@ def main():
           and res2["buildings"]["summary"]["expected"] is None)
     E.write_report(os.path.join(tmp, "e2.html"), res2)
     check("report without uncertainty writes", os.path.getsize(os.path.join(tmp, "e2.html")) > 1000)
+    print("\n5. Ensemble members: exposure counted member by member")
+    from ..core import members as MB
+    wet, dep = [], []
+    for m in range(4):                                       # cell (5,0) wet in members 0-1, (5,1) in 2-3
+        w = np.zeros((10, 10), bool)
+        d = np.zeros((10, 10), "float32")
+        w[0, 0], d[0, 0] = True, 0.3                         # always wet
+        if m < 2:
+            w[5, 0], d[5, 0] = True, 0.3
+        else:
+            w[5, 1], d[5, 1] = True, 0.9
+        wet.append(w)
+        dep.append(d)
+    mp = MB.save(os.path.join(tmp, MB.NAME), wet, dep, 0, 0, 1, (10, 10), 7)
+    check("members file found next to depth.tif", E.companions(p["depth"])["members"] == mp)
+    x0, x1, y0, y1 = cx(0) - 3, cx(1) + 3, cy(5) - 2, cy(5) + 2
+    pair = f"POLYGON(({x0} {y0},{x1} {y0},{x1} {y1},{x0} {y1},{x0} {y0}))"
+    bw = [sq(0, 0), pair, sq(7, 7)]
+    r5 = E.assess(p["depth"], {"buildings": {"wkts": bw, "crs": utm, "geom": "polygon"}}, members_path=mp)
+    it5, s5 = r5["buildings"]["items"], r5["buildings"]["summary"]
+    check("a footprint wet in different members on different cells: probability 1 (the max-cell rule gives 0.5)",
+          abs(it5[1]["prob_exposed"] - 1.0) < 1e-9 and abs(it5[0]["prob_exposed"] - 1.0) < 1e-9
+          and it5[2]["prob_exposed"] == 0.0, str([x.get("prob_exposed") for x in it5]))
+    check("ensemble count percentiles and expected count from the members",
+          s5["members"] == 4 and s5["flooded_p10_p50_p90"] == [2.0, 2.0, 2.0] and abs(s5["expected"] - 2.0) < 1e-9
+          and s5["expected_method"].startswith("ensemble"), str(s5.get("flooded_p10_p50_p90")))
+    check("per-member depth class: the pair is 0-0.5 m in two members, 0.5-1 m in two",
+          s5["by_class_p10_p50_p90"][0][1] == 1.5 and s5["by_class_p10_p50_p90"][1][1] == 0.5,
+          str(s5["by_class_p10_p50_p90"]))
+    r6 = E.assess(p["depth"], {"buildings": {"wkts": bw, "crs": utm, "geom": "polygon"}}, members_path=mp,
+                  min_share=0.6)
+    check("minimum share of the footprint: one wet cell of two is not enough at 60 %",
+          r6["buildings"]["items"][1]["prob_exposed"] == 0.0 and r6["buildings"]["items"][0]["prob_exposed"] == 1.0)
+    road = "LINESTRING(%f %f,%f %f)" % (cx(0) - 5, cy(5), cx(1) + 5, cy(5))
+    r7 = E.assess(p["depth"], {"roads": {"wkts": [road], "crs": utm, "geom": "line"}}, members_path=mp)
+    s7 = r7["roads"]["summary"]
+    check("roads: flooded length per member (10 m in every member), expected = mean",
+          abs(s7["expected_km"] - 0.010) < 1e-6 and s7["flooded_km_p10_p50_p90"][1] == 0.01,
+          str(s7.get("flooded_km_p10_p50_p90")))
+    E.write_report(os.path.join(tmp, "ens.html"), r5)
+    with open(os.path.join(tmp, "ens.html"), encoding="utf-8") as fh:
+        check("report shows ensemble percentiles", "Ensemble P10" in fh.read())
     finish("test_exposure")
 
 

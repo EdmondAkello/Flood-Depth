@@ -80,7 +80,7 @@ class QuickOptions:
     interpolation: str = "idw"          # idw | nearest (benchmarks/dem_recovery.py)
     min_fraction: float = 0.5
     max_cells: int = 200_000_000
-    uncertainty_members: int = 20      # 0 = no ensemble
+    uncertainty_members: int = 50      # 0 = no ensemble (convergence: benchmarks/ensemble_stats.py)
     dem_sigma: float = 0.0              # 0 = from the DEM file name (preset)
     dem_corr_m: float = 150.0
     erosion_sigma: float = 1.0
@@ -96,6 +96,55 @@ def _progress(cb, lo, hi):
         if cb:
             cb(lo + (hi - lo) * frac, msg)
     return f
+
+
+def environment():
+    """Software and hardware the run used, for reproducibility (run.json)."""
+    import platform
+    env = {"flooddepth": VERSION, "python": platform.python_version(), "numpy": np.__version__,
+           "platform": platform.platform(), "machine": platform.machine(), "cpu_count": os.cpu_count()}
+    try:
+        from osgeo import gdal
+        env["gdal"] = gdal.__version__
+    except ImportError:
+        pass
+    try:
+        import scipy
+        env["scipy"] = scipy.__version__
+    except ImportError:
+        env["scipy"] = None
+    try:
+        from qgis.core import Qgis
+        env["qgis"] = Qgis.version()
+    except Exception:  # noqa: BLE001 - outside QGIS
+        env["qgis"] = None
+    cpu = platform.processor()
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+    except OSError:
+        pass
+    env["cpu"] = cpu or None
+    try:
+        if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names:
+            env["ram_gb"] = round(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9, 1)
+        else:
+            import ctypes
+
+            class _M(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("tp", ctypes.c_ulonglong), ("ap", ctypes.c_ulonglong),
+                            ("tv", ctypes.c_ulonglong), ("av", ctypes.c_ulonglong), ("x", ctypes.c_ulonglong)]
+            m = _M()
+            m.size = ctypes.sizeof(_M)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            env["ram_gb"] = round(m.total / 1e9, 1)
+    except Exception:  # noqa: BLE001 - best effort
+        env["ram_gb"] = None
+    return env
 
 
 def run_quick(opt, progress=None, log=print):
@@ -308,6 +357,15 @@ def run_quick(opt, progress=None, log=print):
                          f"P90 {a[2]:.2f} km2): the extent, not the DEM, dominates the uncertainty. The "
                          "classification threshold is weakly constrained (see the threshold band); review the "
                          "mask, give an area of interest, or set the threshold manually.")
+            vq = usum.get("volume_m3_p10_p50_p90")
+            vb = float(np.nansum(depth)) * ca
+            usum["best_volume_m3"] = vb
+            if vq and vq[0] > 0 and not (vq[0] <= vb <= vq[2]):
+                W.append(f"The best-estimate volume ({vb / 1e6:.2f} million m3) lies outside the ensemble's P10-P90 "
+                         f"({vq[0] / 1e6:.2f}-{vq[2] / 1e6:.2f}). Depths are cut at zero, so where the DEM error "
+                         "is larger than the depth (a shallow flood) the members' depths are biased "
+                         + ("high" if vb < vq[0] else "low") + ": read the band as a spread, not as an interval "
+                         "around depth.tif.")
             info["uncertainty"] = usum
             say(f"Uncertainty: {usum['succeeded']} members; area {usum['area_km2_p10_p50_p90'][0]:.2f}-"
                 f"{usum['area_km2_p10_p50_p90'][2]:.2f} km2, mean depth {usum['mean_depth_m_p10_p50_p90'][0]:.2f}-"
@@ -383,7 +441,14 @@ def run_quick(opt, progress=None, log=print):
             pth = os.path.join(opt.out_dir, name)
             R.write_raster(pth, unc[key], grid, -9999.0, "Float32", dict(tags, CONTENT=lab))
             outs[key] = pth
-    info.update({"outputs": outs,
+        mb = unc.get("members")
+        if mb and mb["wet"]:
+            from . import members as MB
+            outs["members"] = MB.save(os.path.join(opt.out_dir, MB.NAME), mb["wet"], mb["depth"], mb["r0"],
+                                      mb["c0"], mb["f"], mb["full_shape"], mb["seed"])
+    info.update({"outputs": outs, "environment": environment(),
+                 "analysis_grid": {"bounds": [round(v, 3) for v in grid.bounds], "cell_m": round(grid.cell_x, 3),
+                                   "rows": grid.rows, "cols": grid.cols, "crs_wkt": grid.wkt},
                  "polygons": npoly, "seconds": round(time.time() - t0, 1)})
     lap("writing rasters and vectors")
     from .report import write_report

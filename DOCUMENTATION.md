@@ -258,7 +258,7 @@ reading them as depths inverts the result (highest "depth" at the flood edge).
 All steps are whole-array NumPy or GDAL calls over the flood's bounding box.
 The 0.3 per-pixel IDW took 19 s for 0.36 Mcells; the Nyando 30 m scene (2
 Mcells, 71 km² of flood) now takes seconds for the surface and under a minute
-including a 20-member ensemble.
+including a 50-member ensemble (about 80 s of it).
 
 ## 7. Uncertainty
 
@@ -275,11 +275,12 @@ including a 20-member ensemble.
 
 ### 7.2 Monte Carlo ensemble
 
-Each member (default 20, seed 42 — reproducible) re-runs the surface and the
-depth with:
+Each member (default 50, seed 42 — reproducible; § 9.6 shows why 20 was too
+few) re-runs the surface and the depth with:
 
 * **DEM error**: a Gaussian random field, SD σ_DEM, Gaussian correlation length
-  150 m (FFT filter). σ_DEM is taken from the DEM file name when it names a
+  150 m (FFT filter, scaled to its theoretical SD so that σ holds at every
+  cell even when the window is smaller than the correlation length). σ_DEM is taken from the DEM file name when it names a
   product — LiDAR / drone 0.15 m, FABDEM 1.5 m, Copernicus GLO-30 and TanDEM-X
   2.0 m, ALOS AW3D30 2.5 m, SRTM 4.0 m — otherwise 2.0 m with a warning; it can
   be set.
@@ -305,12 +306,24 @@ heavy calls — so the result does not depend on the number of threads
 
 Outputs: `flood_probability.tif` (share of members flooded), `depth_p10.tif`,
 `depth_p50.tif`, `depth_p90.tif` (a dry member counts as 0 m) and the P10 / P50
-/ P90 of area, mean depth and volume. Windows above 2 Mcells are computed on a
+/ P90 of area, mean depth and volume, each over the members (one value per
+member, then its percentiles; the per-member values are in `run.json`).
+`ensemble_members.npz` keeps every member's wet mask (bits) and depth (cm,
+uint16), with the window, the coarsening factor and the seed, so that exposure
+can be counted member by member (§ 8.2). Windows above 2 Mcells are computed on a
 coarser grid (factor reported); the bands do not need full resolution.
 
+`run.json` also records the software (FloodDepth, Python, NumPy, GDAL, SciPy,
+QGIS) and the machine (platform, CPU, cores, RAM) under `environment`, and the
+analysis grid (bounds, cell, CRS) under `analysis_grid`.
+
 The bands cover DEM error, extent and threshold choice, and the surface error
-the edge can reveal. They do not cover a systematic bias of the method (§ 9.3)
-or the image timing.
+the edge can reveal. They do not cover a systematic bias of the method (§ 9.3,
+§ 9.6: channel-type floods) or the image timing. They need not be centred on
+`depth.tif`: depths are cut at zero, so where the DEM error is larger than the
+depth (a shallow sheet) the members' errors add more water than they remove and
+the band sits above the best estimate. The report warns when the best-estimate
+volume falls outside the ensemble's P10–P90 (Nyando, § 9.4).
 
 ## 8. Outputs
 
@@ -364,11 +377,21 @@ deepest water *seen*, not the peak, which may fall between overpasses.
   measured in metres (in the UTM zone of the grid centre when the grid is in
   degrees).
 
-Counts by depth class (default limits 0.5, 1, 2 m) are repeated with the P10 and
-P90 rasters. Those are cell-wise ensemble percentiles, so the low and high
-counts bracket the spread; they are not percentiles of the count. The expected
-count is the sum of flood probabilities (roads: the probability-weighted
-length). 505,757 Open Buildings footprints over Nyando take about 25 s.
+A feature is flooded when any cell under it is flooded or, with *minimum share*
+set, when at least that share of its footprint is (`fd_wetshr` holds the share).
+
+When the run kept `ensemble_members.npz`, every feature is tested in every
+member with the same rule: `fd_p_exp` is the share of members in which it is
+flooded, the counts by depth class are made in each member, and the report
+gives their P10 / P50 / P90 over the members; the expected count is the sum of
+`fd_p_exp` (roads: the mean flooded length). This is the probability that the
+feature is flooded, not the probability of its wettest cell: a footprint wet in
+different members on different cells has a higher probability than any of its
+cells. Without the members file, counts are repeated with the P10 and P90
+rasters (cell-wise percentiles: a bracket on the spread, not percentiles of the
+count) and the expected count is the sum of each feature's highest cell
+probability, a lower bound. 505,757 Open Buildings footprints over Nyando take
+about 25 s.
 
 `core/kmz.py` writes KML 2.2 in a zip: depth classes polygonised from the depth
 raster (simplified to half a cell, filled with the run's depth ramp), the
@@ -405,7 +428,12 @@ whose ground is within 5 mm of that level and which touches both the side
 filled from the water body and the target's side (on a flat pass, the edge of
 the pass on the water body's side); volumes and areas
 to the spill are taken just below it, since past it the two bodies act as one.
-Levels above the first spill are flagged. Buildings, roads and places get the
+Levels above the first spill are flagged. With *spill levels under DEM error* (default 20
+members in the tool), each member adds a correlated DEM error field (§ 7.2) and
+refills from the water body; the report gives each spill level's P10–P90. A sill
+is one low point, so its level carries the full DEM error, and error that is
+uncorrelated over the pass lowers it (the water finds the lowest of the noisy
+saddle cells): the median sits below the error-free level. Buildings, roads and places get the
 lowest W under them (the level at which they first flood).
 
 `core/lake_series.py`. For each dated extent the **shoreline level** is the
@@ -420,6 +448,15 @@ where the two levels differ by more than 1 m; both are left out of the
 matched within 10 days. Altimetry is read from the C3S lake water level netCDF
 (netCDF4, else GDAL's multidimensional API) or a CSV whose delimiter is taken
 from its header line.
+
+**Level ensemble.** Each of 50 members (seed 42) adds one correlated DEM error
+field (σ from the DEM name as in § 7.2, 150 m correlation) and re-reads every
+date's shoreline level on it; one field serves all dates of a member, as one DEM
+serves the whole series. The report gives each level's P10–P90 under DEM error
+and the P10–P90 of its change since the first date, which keeps only the part
+of the error that differs between the two shorelines. A constant offset of the
+whole DEM (datum, bias) is not included: it moves every level alike and cancels
+in changes; the altimetry offset measures it.
 
 These are still-water estimates: no inflow, outflow, evaporation or wind set-up,
 and a radar or photogrammetric DEM holds no information below the water surface
@@ -465,49 +502,77 @@ Bonafilia et al. (2020): 512 × 512 chips at 10 m from 11 flood events
 Sri Lanka, USA), Sentinel-2 L1C and Sentinel-1 (VV, VH dB), labels 1 water /
 0 not water / −1 no data. Every chip goes through `imagery.classify_image` as
 in the plugin; the automatic configurations give no band numbers (bands are
-recognised from the chips' descriptions). A refusal is scored as "no water
-mapped". Scores pooled over all chips (`benchmarks/sen1floods11.py`):
+recognised from the chips' descriptions). A refusal (no water, implausible
+threshold, too few cloud-free pixels to choose one) is scored as "no water
+mapped". Scores pooled over all chips (`benchmarks/sen1floods11.py`, FloodDepth
+0.8; `docs/validation/sen1floods11_results.json`):
 
 | Configuration | CSI | F1 | Hit rate | False-alarm ratio | Area bias | Refused (with > 5 % water) |
 |---|---|---|---|---|---|---|
-| **S2 automatic: NDWI + confident MNDWI, edge Otsu** | **0.737** | **0.849** | 0.854 | 0.157 | **1.01** | 90 (3) |
-| S2 NDWI, edge Otsu | 0.716 | 0.835 | 0.816 | 0.145 | 0.95 | 94 (4) |
-| S2 MNDWI, edge Otsu | 0.613 | 0.760 | 0.948 | 0.366 | 1.49 | 36 (0) |
-| S2 MNDWI, tile Otsu | 0.464 | 0.634 | 0.902 | 0.512 | 1.85 | 27 (0) |
-| S2 MNDWI, global Otsu | 0.410 | 0.581 | 0.918 | 0.575 | 2.16 | 47 (0) |
-| **S1 automatic: VV, speckle 5 × 5, edge Otsu** | **0.447** | 0.618 | 0.509 | 0.215 | 0.65 | 72 (7) |
-| S1 VV, tile Otsu | 0.332 | 0.499 | 0.613 | 0.579 | 1.46 | 176 (26) |
-| S1 VV, global Otsu | 0.301 | 0.462 | 0.641 | 0.639 | 1.77 | 188 (32) |
+| **S2 automatic: NDWI + confident MNDWI, edge Otsu** | **0.759** | **0.863** | 0.823 | 0.093 | 0.91 | 96 (4) |
+| S2 NDWI, edge Otsu | 0.725 | 0.840 | 0.767 | 0.070 | 0.82 | 100 (5) |
+| S2 MNDWI, edge Otsu | 0.662 | 0.797 | 0.922 | 0.299 | 1.31 | 46 (2) |
+| S2 MNDWI, tile Otsu | 0.674 | 0.805 | 0.815 | 0.204 | 1.02 | 31 (1) |
+| S2 MNDWI, global Otsu | 0.633 | 0.775 | 0.808 | 0.255 | 1.09 | 31 (1) |
+| **S1 automatic: VV, speckle 5 × 5, edge Otsu** | **0.447** | 0.618 | 0.509 | 0.215 | 0.65 | 73 (8) |
+| S1 VV, tile Otsu | 0.332 | 0.499 | 0.613 | 0.579 | 1.46 | 177 (27) |
+| S1 VV, global Otsu | 0.301 | 0.462 | 0.641 | 0.639 | 1.77 | 189 (33) |
 
-By event (automatic configurations, CSI):
+All Sentinel-2 rows include the SWIR1 guard (B11 reflectance above 0.15 is not
+open water) and the cloud-shadow rule, both added after 0.4.1. Before them
+(0.4.1) the automatic configuration scored CSI 0.737 (F1 0.849, false-alarm
+ratio 0.157, area bias 1.01); the README's "0.76" is the current 0.759.
+
+By event (automatic configurations):
 
 | Event | S2 CSI | S2 hit | S2 FAR | S1 CSI |
 |---|---|---|---|---|
-| Bolivia | 0.75 | 0.93 | 0.20 | 0.50 |
-| Ghana | 0.63 | 0.66 | 0.08 | 0.33 |
-| India | 0.70 | 0.89 | 0.24 | 0.47 |
-| Mekong | 0.93 | 0.97 | 0.04 | 0.74 |
-| Nigeria | 0.89 | 0.93 | 0.04 | 0.53 |
-| Pakistan | 0.42 | 0.70 | 0.49 | 0.26 |
-| Paraguay | 0.57 | 0.63 | 0.15 | 0.40 |
-| Somalia | 0.56 | 0.79 | 0.34 | 0.15 |
-| Spain | 0.79 | 0.90 | 0.13 | 0.63 |
-| Sri Lanka | 0.86 | 0.93 | 0.08 | 0.19 |
-| USA | 0.72 | 0.85 | 0.17 | 0.36 |
+| Bolivia | 0.79 | 0.92 | 0.15 | 0.50 |
+| Ghana | 0.61 | 0.63 | 0.06 | 0.33 |
+| India | 0.73 | 0.82 | 0.13 | 0.47 |
+| Mekong | 0.93 | 0.96 | 0.03 | 0.74 |
+| Nigeria | 0.89 | 0.91 | 0.03 | 0.53 |
+| Pakistan | 0.39 | 0.50 | 0.37 | 0.26 |
+| Paraguay | 0.57 | 0.62 | 0.14 | 0.40 |
+| Somalia | 0.64 | 0.77 | 0.21 | 0.15 |
+| Spain | 0.84 | 0.89 | 0.07 | 0.63 |
+| Sri Lanka | 0.85 | 0.89 | 0.05 | 0.19 |
+| USA | 0.79 | 0.84 | 0.07 | 0.36 |
+
+**Tuned on the test chips, then held out.** Three Sentinel-2 settings were chosen
+on these 446 chips: the confident-MNDWI level (0.3), the SWIR1 guard (0.15) and
+the threshold certainty below which the shadow rule applies (η 0.65). Scoring
+them on the chips they were chosen on flatters the result, so the last two were
+re-chosen with each event held out in turn (`benchmarks/sen1floods11_holdout.py`;
+guard 0.10 / 0.12 / 0.15 / 0.20 / 0.25 / off × shadow rule never / η < 0.65 /
+always, picked by pooled CSI on the other 10 events, scored on the held-out one;
+`docs/validation/sen1floods11_holdout.json`):
+
+* every one of the 11 folds picks the same setting (guard 0.15, shadow rule
+  off), so the choice does not depend on any single event;
+* pooled over the held-out events: **CSI 0.761**, F1 0.865, hit rate 0.837,
+  false-alarm ratio 0.106 — the same as in-sample;
+* the shipped setting (shadow rule when η < 0.65) scores CSI 0.759: it gives
+  up 0.003 of CSI for fewer false alarms (0.093 against 0.106) and a lower
+  hit rate (0.823 against 0.837);
+* across all 18 settings the pooled CSI ranges 0.737–0.761: the guard matters
+  by about 0.02, the shadow rule by under 0.01.
+
+The 0.3 confident-MNDWI level was not re-tested this way.
 
 What this decided:
 
-* **Edge-based Otsu** is the default: per-chip Otsu on scenes with little
-  water splits land classes (tile Otsu false-alarm ratio 0.51 for MNDWI,
-  0.58 for VV).
+* **Edge-based Otsu** is the default for Sentinel-1 and for the NDWI part of
+  Sentinel-2: per-chip Otsu on scenes with little water splits land classes
+  (S1 tile Otsu false-alarm ratio 0.58).
 * **NDWI + confident MNDWI** is the default index: MNDWI alone over-maps
-  (area bias 1.49 — wet soil, bright built-up); NDWI alone under-maps slightly
-  (0.95). Adding only the MNDWI pixels above max(threshold, 0.3) gives the
-  highest CSI with an unbiased area (1.01), which matters for depth: a wide
-  extent raises the water surface, a narrow one lowers it. The 0.3 level is
-  the one calibrated parameter (446 chips, 11 events).
-* The **plausibility guard** refused 90 S2 chips of which only 3 had more than
-  5 % water: it refuses water-free scenes, not flood scenes.
+  (area bias 1.31 — wet soil, bright built-up); NDWI alone under-maps (0.82).
+  Adding the MNDWI pixels above max(threshold, 0.3) gives the highest CSI. Its
+  area bias is 0.91 (9 % under-mapped, from 1.01 before the SWIR1 guard): the
+  guard removes bright false water and some turbid or shallow true water. Too
+  narrow an extent lowers the water surface, so depths are, if anything, low.
+* The **plausibility guard** refused 96 S2 chips, of which 4 had more than
+  5 % water: it refuses water-free (or cloud-covered) scenes, not flood scenes.
 * **Sentinel-1** is the weaker path (CSI 0.45; hit rate 0.51 — flooded
   vegetation and urban flooding are not dark in VV). For context, an Otsu
   baseline of IoU 0.546 is reported for the Sen1Floods11 *test split*
@@ -589,57 +654,65 @@ What this decided and shows:
 
 ### 9.4 Case studies
 
-All three were run with *Quick flood depth* at default settings (20-member
-ensemble); inputs are the project data as downloaded (Copernicus Browser
-"Raw" bands, national DEM mosaics, WorldCover). They are demonstrations of
-behaviour, not accuracy assessments: there is no independent depth
-measurement for these events.
+Run with *Quick flood depth* at default settings except a 100-member ensemble
+(seed 42), FloodDepth 0.8, `tools/guide/cases.py`; inputs are the project data
+as downloaded (Copernicus Browser "Raw" bands, DEM clips, WorldCover). They are
+demonstrations of behaviour, not accuracy assessments: there is no independent
+depth measurement for these events. Ensemble ranges are P10–P90 over the
+members.
 
-| | Nyando, Kano plains | Mai Mahiu | Buulo Gaduud–Afmadow (Juba) |
+| | Nyando, Kano plains (FABDEM) | Nyando (GEM 15 m DTM) | Mai Mahiu |
 |---|---|---|---|
-| Event / image | 5 May 2024, S2 L2A Raw (8-bit + alpha) | 29 Apr 2024 flash flood; S2 7 Apr / 12 May (float) | Dec 2023 Deyr floods; S2 3 Dec (uint16 × 65 535) |
-| Mode, index | water; NDWI + confident MNDWI | flood trace (dNDVI), kept connected to the Main Reach | water; NDWI + confident MNDWI |
-| Threshold (η) | −0.239 (0.75, good) | −0.080 tile Otsu (0.51, low) | 0.122 (0.73, moderate) |
-| Permanent water | WorldCover class 80: 279 km² removed (Winam Gulf) | — | — |
-| DEM (σ) | FABDEM 30 m (1.5 m) | TanDEM-X 30 m (2.0 m) | project clip (2.0 m assumed) |
-| Flooded area | 71.4 km² (P10–P90 62–116) | 2.19 km² (1.1–24.6) | 16.7 km² (11.9–18.6) |
-| Mean depth, all / interior | 0.17 / 0.18 m | 1.33 / 2.41 m | 1.10 / 1.22 m |
-| Interior median, P90 | 0.06, 0.38 m | 1.43, 5.22 m | 0.89, 3.06 m |
-| Mean depth P10–P90 (ensemble) | 0.21–0.25 m | 1.59–2.32 m | 1.03–2.05 m |
-| Method error (cross-validation) | 0.08 m | 2.52 m | 1.01 m |
-| Evidence | observed water 70.9 km², steep 0.5 km² | erosion / deposition 1.32, inundation 0.14, steep flow path 0.73 km² | observed water 16.4 km², steep 0.3 km² |
-| Mean edge lift (§ 6 step 3) | 0.02 m | 0.45 m | 0.13 m |
-| Mean P90 − P10 by evidence | 0.53 m | 3.8 m / 3.0 m / 5.9 m | 3.1 m |
-| Run time | 223 s | 16 s | 57 s |
+| Event / image | 5 May 2024, S2 L2A Raw (8-bit + alpha) | same | 29 Apr 2024 flash flood; S2 7 Apr / 12 May (float) |
+| Mode, index | water; NDWI + confident MNDWI | same | flood trace (dNDVI), kept connected to the Main Reach |
+| Threshold (η) | −0.214 (0.72) | same | −0.080 (0.51, low) |
+| DEM (σ), cell | FABDEM (1.5 m), 30 m | GEM (2.0 m), 15 m | TanDEM-X (2.0 m), 31 m |
+| Flooded area (ensemble) | 67.4 km² (60.5–85.9) | 63.5 km² (55.8–81.4) | 1.93 km² (1.2–3.3) |
+| Mean depth, all / interior | 0.15 / 0.17 m | 0.33 / 0.40 m | 1.22 / 2.05 m |
+| Interior median, P90 | 0.06, 0.37 m | 0.18, 1.08 m | 1.42, 4.68 m |
+| Mean depth (ensemble) | 0.21–0.25 m | 0.40–0.50 m | 1.25–1.85 m |
+| Volume (ensemble) | 10.3 Mm³ (13.3–20.4) | 21.1 Mm³ (23.0–35.7) | 2.36 Mm³ (1.5–5.8) |
+| Method error (cross-validation) | 0.06 m | 0.41 m | 1.51 m |
+| Evidence (km²) | observed water 48.2, doubtful 18.9, steep 0.3 | observed 40.1, doubtful 20.7, steep 2.8 | erosion / deposition 1.30, steep 0.51, inundation 0.10, doubtful 0.02 |
+| Open Buildings flooded (ensemble; expected) | 1,910 (1,389–3,012; 2,108) | — | 166 (65–336; 192) |
+| Run time (100 members, 2 cores) | 146 s | 222 s | 14 s |
 
 *Nyando.* The mapped water is mostly a shallow sheet over the Ahero and West
-Kano rice schemes and the fringes of the plains (interior median 0.04 m); the
+Kano rice schemes and the fringes of the plains (interior median 0.06 m); the
 coherent bodies along the Nyando reach and the south-west plains show
-0.5–1.5 m. 41 % of the flood cells are waterline cells (depth ≈ 0 by
-construction) because the 30 m extent is fragmented; the report shows the
-interior statistics beside the all-cell ones for this reason. The edge lift
-is small here (0.02 m): the Kano plains have almost no step at the flood edge. Without the
-permanent-water layer the 279 km² of Winam Gulf were counted as flood with
-zero depth — a permanent-water source is essential on lake shores. Given § 9.3,
-these depths are more likely low than high.
+0.5–1.5 m. 19 km² of the extent is *doubtful* (ground above the estimated
+surface: wet soil or crops classed as water, or a surface too low there); it is
+kept in the area but has zero depth. The best-estimate depths and volume lie
+**below** the ensemble band: depths are cut at zero, and with a DEM error (σ
+1.5–2 m) far larger than the depth, the members' errors add more water than
+they remove. The
+band is a spread, not an interval around `depth.tif` (the report says so when
+it happens). GEM gives about twice the depth of FABDEM over the same water
+(§ 9.5: GEM's error here is close to the 30 m models'); neither has been
+checked against measured depths. Without the permanent-water layer the 279 km²
+of Winam Gulf were counted as flood with zero depth — a permanent-water source
+is essential on lake shores.
 
-*Mai Mahiu.* The post-event image shows no water (0.07 % NDWI > 0) and water
-mode refuses it. Flood-trace mode maps the debris path from the culvert down
-through the town; connectivity to the Main Reach drops 1 697 unrelated change
-patches (crops, cloud). 61 % of the trace is bare soil or fresh sediment and
-33 % lies on ground steeper than 10 %. The ensemble flags it plainly: the area
-varies 22-fold across the threshold band (the NDVI-loss threshold is weakly
-constrained, η 0.51), the method error is 2.5 m, and the bands are widest on
-the steep flow path (5.3 m). The deepest cells (up to ~30 m) are in the
-incised gorge, where the trace edge is the gully rim: an upper bound, not a
-water depth. This is the intended reading of a mixed erosion-and-flooding
-event — where the evidence is weak the output says so.
+*Mai Mahiu.* The post-event image shows no water and water mode refuses it.
+Flood-trace mode maps the debris path from the culvert down through the town;
+connectivity to the Main Reach drops unrelated change patches (crops, cloud).
+Two thirds of the trace is bare soil or fresh sediment and a quarter lies on
+ground steeper than 10 %. The ensemble flags it: the area varies 2.8-fold
+across the threshold band (η 0.51), the method error is 1.5 m, and the deepest
+cells (up to ~19 m) are in the incised gorge, where the trace edge is the gully
+rim: an upper bound, not a water depth. Depth here is a geometric envelope of
+the trace, not a water depth.
 
-*Juba (Buulo Gaduud–Afmadow).* The Browser uint16 export is rescaled
-(reflectance × 65 535), so no Sentinel-2 offset is applied (the report says
-why). 16.7 km² of water on the floodplain within the scene; interior mean
-1.22 m, P90 3.06 m; DEM error is the largest term (σ assumed 2 m because the
-file name does not name the product — set it when known).
+*Exposure.* Counted member by member (§ 8.2). With the cell-wise P10 / P90
+rasters instead (0.7), the Nyando bracket was 62–5,657 buildings: each of
+those rasters takes its extreme at every cell at once, which no single member
+does, so the two counts bracket far more than the members' spread. Requiring a
+quarter or half of the footprint flooded changes the counts by under 4 %: at
+30 m most footprints lie in one or two cells.
+
+The 0.6 Juba (Buulo Gaduud–Afmadow, Dec 2023) run is not repeated here; it
+showed the uint16 × 65 535 rescale of Browser exports and the 2.0 m σ default
+for an unnamed DEM.
 
 ### 9.4a Nyando against Copernicus GFM
 
@@ -675,6 +748,69 @@ error in this test is close to the 30 m surface models'. The benefit of the
 15 m cell (narrow channels, embankments) is not measured by a test whose truth
 lives on a 30 m DEM. The GEM DEM-error preset is 2.0 m, as for GLO-30 and
 TanDEM-X, pending an independent check.
+
+### 9.6 Ensemble size and error model (`benchmarks/ensemble_stats.py`)
+
+Controlled cases with a known answer on the Nyando box of § 9.3: the truth is
+built on FABDEM — a *valley-trend* surface with 10 % of the box flooded (24.6
+km², true mean depth 3.9 m, true volume about 95 Mm³) and a *channel* case,
+water 2 m above the nearest valley-bottom cell (300–330 km², 3.6–3.7 m, about
+1,130–1,180 Mm³). The engine gets the true extent and either the same DEM
+(method error only) or the GEM 15 m DTM (method + DEM difference). Each
+ensemble size was run with three seeds; *coverage* is the share of flooded
+cells whose true depth lies inside the cell's P10–P90 band
+(`docs/validation/ens_*.json`).
+
+| Case | Members | Coverage | Mean band (m) | Volume P10 / P50 / P90 (Mm³) | Seed-to-seed SD of P50 volume (Mm³) |
+|---|---|---|---|---|---|
+| Valley, same DEM | 20 | 0.83 | 3.8 | 90 / 118 / 133 | 7.3 |
+| | 50 | 0.88 | 4.0 | 88 / 109 / 132 | 1.9 |
+| | 100 | 0.90 | 4.1 | 88 / 108 / 132 | 1.4 |
+| | 200 | 0.90 | 4.1 | 88 / 107 / 131 | 1.3 |
+| Valley, GEM | 20 | 0.93 | 6.0 | 44 / 119 / 136 | 7.6 |
+| | 50 | 0.95 | 6.2 | 43 / 110 / 135 | 1.8 |
+| | 200 | 0.96 | 6.3 | 42 / 109 / 133 | 2.1 |
+| Channel, same DEM | 20 | 0.66 | 3.3 | 516 / 614 / 778 | 24 |
+| | 50 | 0.69 | 3.5 | 518 / 627 / 780 | 26 |
+| | 200 | 0.70 | 3.5 | 515 / 617 / 796 | 6.7 |
+| Channel, GEM | 20 | 0.67 | 4.0 | 341 / 635 / 756 | 21 |
+| | 50 | 0.70 | 4.2 | 338 / 651 / 764 | 32 |
+| | 200 | 0.71 | 4.3 | 335 / 639 / 777 | 5.1 |
+
+* **20 members are too few.** Coverage is 3–7 points lower than at 200, and
+  the P50 volume moves by 4–6 % between seeds: the extent is drawn from a
+  few discrete options, and with 20 members the median can fall on a
+  different one. From 50 members the cell bands are within 1–2 points of
+  their 200-member values; the volume median settles more slowly on large
+  extents (channel case). The default is now 50; use 100 or more for
+  published numbers, and quote the seed.
+* **Valley-type floods:** the band covers 88–96 % of the true depths and the
+  ensemble volume range contains the true volume (the P50 is about 13 % high).
+* **Channel-type floods** (water a fixed height above the drainage, edges on
+  side slopes): the band covers only about 70 %, and the estimated volume is
+  about half the truth (P50 610–650 against 1,130–1,180 Mm³; P90 below the
+  truth). Interpolating the surface from the edge underestimates this kind
+  of flood, and the ensemble does not see that bias (§ 9.3; use HAND depth
+  for it).
+
+DEM error model, 50 members, seed 1 (coverage / mean band in m):
+
+| Case | σ × 0.5 | σ preset | σ × 1.5 | σ × 2 | corr 50 m | corr 500 m | corr 1,500 m |
+|---|---|---|---|---|---|---|---|
+| Valley, same DEM (σ 1.5 m) | 0.74 / 3.1 | 0.87 / 4.0 | 0.95 / 5.1 | 0.98 / 6.1 | 0.90 / 4.5 | 0.71 / 3.1 | 0.72 / 2.9 |
+| Valley, GEM (σ 2.0 m) | 0.89 / 5.2 | 0.95 / 6.0 | 0.98 / 7.1 | 0.99 / 8.1 | 0.96 / 6.6 | 0.87 / 5.1 | 0.86 / 4.9 |
+| Channel, same DEM (σ 1.5 m) | 0.61 / 2.7 | 0.68 / 3.4 | 0.74 / 4.3 | 0.79 / 5.1 | 0.69 / 3.6 | 0.64 / 2.9 | 0.58 / 2.4 |
+| Channel, GEM (σ 2.0 m) | 0.61 / 3.4 | 0.70 / 4.2 | 0.78 / 5.2 | 0.83 / 6.2 | 0.73 / 4.5 | 0.65 / 3.6 | 0.58 / 3.1 |
+
+(The corr columns use the preset σ; the preset correlation is 150 m.)
+
+Coverage rises with σ, as it must; the preset σ gives 87–95 % on valley
+floods. A longer correlation length *narrows* the bands, most likely because an
+error that is nearly constant over the flood moves the waterline and the
+ground under it together, so the depth changes less. The 150 m default is not measured for
+these DEMs; if their errors are correlated over kilometres, the bands are
+too narrow by up to 16 points of coverage. None of this covers the method's
+own bias on channel-type floods.
 
 ## 10. Limitations and good practice
 

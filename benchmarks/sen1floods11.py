@@ -11,8 +11,9 @@ Public: gs://sen1floods11/v1.1/data/flood_events/HandLabeled/.
 Each chip goes through flooddepth.core.imagery.classify_image exactly as in
 the plugin (index, threshold, plausibility guard, cleanup of patches < 10
 cells). The automatic configurations give no band numbers: the bands are
-recognised from the chips' descriptions. A refusal (no water / implausible
-threshold) is scored as "no water mapped".
+recognised from the chips' descriptions. A refusal (no water, implausible
+threshold, too few valid - cloud-free - pixels to choose a threshold) is
+scored as "no water mapped".
 
     python -m flooddepth.benchmarks.sen1floods11 <chip_dir> [out.json]
 """
@@ -58,7 +59,8 @@ def run(chip_dir):
                 res = IMG.classify_image([ip], ov, index, None, method, 10, 0, 0.25 if kind == "S2Hand" else 0)
             except ValueError as exc:
                 msg = str(exc)
-                (refused if ("outside the range" in msg or "No water was found" in msg) else failed).append(
+                why = ("outside the range", "No water was found", "fewer than 50 valid values", "Fewer than 100 valid")
+                (refused if any(w in msg for w in why) else failed).append(
                     {"chip": stem, "truth_water_share": truth_share, "why": msg[:80]})
                 # a refusal is scored as "no water mapped"
                 w = np.zeros(lab.shape, bool)

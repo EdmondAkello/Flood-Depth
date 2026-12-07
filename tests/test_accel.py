@@ -73,7 +73,8 @@ def main():
         os.environ["FLOODDEPTH_NO_SCIPY"] = fl
         z = U.correlated_noise((257, 311), 2.0, 6.0, np.random.default_rng(1))
         c1 = np.corrcoef(z[:, :-6].ravel(), z[:, 6:].ravel())[0, 1]
-        check(f"{name}: sd 2 m, shape kept", z.shape == (257, 311) and abs(z.std() - 2.0) < 0.05, f"sd {z.std():.3f}")
+        check(f"{name}: sd 2 m (one field, sampling error), shape kept",
+              z.shape == (257, 311) and abs(z.std() - 2.0) < 0.15, f"sd {z.std():.3f}")
         check(f"{name}: correlated at the correlation length", 0.3 < c1 < 0.9, f"r(6 cells) {c1:.2f}")
     os.environ.pop("FLOODDEPTH_NO_SCIPY", None)
     check("FFT sizes are 2-3-5 smooth", all(A._fast_len(n) in (n, 384, 512, 1000) for n in (384, 509, 997))
