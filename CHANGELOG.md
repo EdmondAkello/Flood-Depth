@@ -39,7 +39,14 @@ Statistics for reporting the results: ensembles counted member by member, record
   - § 9.2 Sen1Floods11 tables rerun with the current classifier (Sentinel-2 CSI 0.759; 0.737 was 0.4.1), plus the
     hold-out results;
   - § 9.4 case studies rerun with 100 members;
-  - new § 9.6 on ensemble size and error model.
+  - new § 9.6 on ensemble size and error model;
+  - the spill level under DEM error: the members shift below the error-free level over a broad crest and above
+    it along a long narrow channel (the text said below only).
+
+### Fixed
+- **Lake level series**: NoData in an extent raster (cloud, no image) counted as dry ground, so the edge of a cloud
+  inside the lake was read as waterline and pulled the shoreline level down. It is now unknown and left out, as
+  NoData in the DEM already was. Found on a Lake Baringo scene where the level fell 5 m.
 
 ## [0.7.0] — 2026-12-03
 

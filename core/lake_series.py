@@ -64,7 +64,7 @@ def shoreline_level(z, water, valid=None, edge_exclude=None):
     return float(p50), float(p10), float(p90), int(v.size)
 
 
-def level_ensemble(z, masks, grid, sigma, corr_m=150.0, members=50, seed=42, edge_exclude=None):
+def level_ensemble(z, masks, grid, sigma, corr_m=150.0, members=50, seed=42, edge_exclude=None, valids=None):
     """Shoreline level of every mask under DEM error: [members, dates] array.
 
     Each member adds one spatially correlated error field (standard deviation
@@ -73,7 +73,8 @@ def level_ensemble(z, masks, grid, sigma, corr_m=150.0, members=50, seed=42, edg
     a member, as one DEM serves the whole series, so a level change carries
     only the part of the error that differs between the two shorelines. A
     constant offset of the whole DEM (datum, bias) is not in it: it moves
-    every level alike and cancels in changes."""
+    every level alike and cancels in changes. valids: per mask, the cells
+    whose water state is known (None: all)."""
     from . import uncertainty as U
     rng = np.random.default_rng(seed)
     corr_cells = corr_m / max(grid.cell_x, 1e-9)
@@ -82,7 +83,8 @@ def level_ensemble(z, masks, grid, sigma, corr_m=150.0, members=50, seed=42, edg
         zk = z + U.correlated_noise(z.shape, sigma, corr_cells, rng)
         for j, m in enumerate(masks):
             if m.any():
-                out[k, j] = shoreline_level(zk, m, edge_exclude=edge_exclude)[0]
+                out[k, j] = shoreline_level(zk, m, valid=None if valids is None else valids[j],
+                                            edge_exclude=edge_exclude)[0]
     return out
 
 
@@ -228,25 +230,29 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
         inside, _ = LK.rasterize(grid, aoi_wkts, aoi_crs, fill=0.0)
         z[inside < 0.5] = np.nan
     edge = LK.edge_mask(z)
-    masks, raw = [], []
+    masks, raw, known = [], [], []
     for i, (date, e) in enumerate(ext):
         prog(0.05 + 0.3 * i / len(ext), f"Water extent {date}")
         if e.get("mask"):
             a, _ = R.read_on_grid(e["mask"], grid, 1, "near")
             vals = e.get("values") or (1, 2)
             m = np.isin(np.nan_to_num(a, nan=-1).astype("int64"), list(vals))
+            # NoData in the extent raster (cloud, no image) is unknown, not dry: no waterline against it
+            kn = np.isfinite(a)
         else:
             r_, _ = LK.rasterize(grid, e["wkts"], e.get("crs"), fill=0.0, all_touched=False)
             m = r_ > 0.5
+            kn = np.ones(m.shape, bool)
         raw.append(m)
         masks.append(m & np.isfinite(z))
+        known.append(kn)
     lake_area = grid.cell_area()
     k_ref = int(np.argmin([m.sum() for m in raw]))
     ref = masks[k_ref]
     dem_surface = dem_water_surface(z, ref)
     top = max_level
     if top is None:
-        zs = [shoreline_level(z, m, edge_exclude=edge)[2] for m in masks if m.any()]
+        zs = [shoreline_level(z, m, valid=k, edge_exclude=edge)[2] for m, k in zip(masks, known) if m.any()]
         top = (max(v for v in zs if math.isfinite(v)) + 5.0) if zs else float(np.nanpercentile(z, 75))
     prog(0.4, "Fill levels from the smallest extent")
     seed = ref
@@ -265,8 +271,8 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
     lo = float(np.nanmin(W))
     alt = read_altimetry(altimetry) if altimetry else []
     rows = []
-    for (date, _), m, mr in zip(ext, masks, raw):
-        lvl, p10, p90, n = shoreline_level(z, m, edge_exclude=edge)
+    for (date, _), m, mr, kn in zip(ext, masks, raw, known):
+        lvl, p10, p90, n = shoreline_level(z, m, valid=kn, edge_exclude=edge)
         area = float(mr.sum()) * lake_area                          # the mapped water, with or without DEM below it
         la = curve.level_at_area(float(m.sum()) * lake_area, lo, top)   # matched on the DEM's own cells
         row = {"date": date, "area_km2": area / 1e6, "shore_level": lvl, "shore_p10": p10, "shore_p90": p90,
@@ -287,7 +293,7 @@ def run_lake_series(dem_paths, extents, out_dir, aoi_wkts=None, aoi_crs=None, ma
         from . import uncertainty as U
         sig = sigma_dem if sigma_dem else U.dem_sigma_from_name(dem_paths[0] if dem_paths else "")[0]
         prog(0.6, f"Level ensemble ({members} members, DEM error {sig:g} m)")
-        ens = level_ensemble(z, masks, grid, sig, corr_m, members, rng_seed, edge)
+        ens = level_ensemble(z, masks, grid, sig, corr_m, members, rng_seed, edge, valids=known)
         for j, r in enumerate(rows):
             col = ens[:, j]
             if np.isfinite(col).any():
