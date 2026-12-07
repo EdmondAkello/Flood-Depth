@@ -117,6 +117,16 @@ def main():
     check("series rows carry the ensemble level band and change band",
           all("level_p10" in x and x["level_p10"] <= x["shore_level"] + 0.3 <= x["level_p90"] + 0.6 for x in r6)
           and info["level_ensemble"]["members"] == 50 and "d_level_p90" in r6[1], str([x.get("level_p10") for x in r6]))
+    print("\n7. NoData in an extent raster is unknown, not dry")
+    # the 103 m disc speckled with small clouds (NoData): their edges inside the lake are no waterline
+    wm = np.where(z <= 103.0, 1, 0).astype("float32")
+    wm[(r % 4 == 0) & (c % 4 == 0) & (z <= 102.5)] = 255
+    mc = os.path.join(tmp, "cloud.tif")
+    R.write_raster(mc, wm, g, nodata=255, dtype="Byte")
+    out7 = os.path.join(tmp, "s7")
+    i7 = LS.run_lake_series([dem], [("2020-01-01", {"mask": mc, "values": [1]})], out7, members=0)
+    lv7 = i7["rows"][0]["shore_level"]
+    check("the clouded part does not pull the waterline into the lake", abs(lv7 - 103.0) < 0.1, f"{lv7:.3f}")
     finish("test_lake_series")
 
 

@@ -180,6 +180,23 @@ def main():
         check("lake.json readable", "levels" in json.load(f))
     check("edge warning when the water reaches the edge", any("edge" in w for w in info["warnings"]) is False
           or info.get("edge_level", 0) > 0)
+
+    print("\n7. Spill level under DEM error: the shift follows the shape of the pass")
+    gs = R.Grid(60, 120, (500000.0, 30.0, 0.0, 9960000.0, 0.0, -30.0), S.utm_wkt())
+    s7 = np.zeros((60, 120), bool)
+    s7[30, 3] = True
+    t7 = np.zeros((60, 120), bool)
+    t7[30, 116] = True
+    zc = np.full((60, 120), 30.0)                    # two basins joined by a one-cell channel 60 cells long, floor 10 m
+    zc[:, :30] = 0.0
+    zc[:, 90:] = 0.0
+    zc[30, 30:90] = 10.0
+    ec = LK.spill_ensemble(zc, s7, [t7], gs, 1.0, 150.0, members=40, rng_seed=7)[:, 0]
+    zb = np.zeros((60, 120))                         # a ridge 10 m high, flat along its whole length
+    zb[:, 59:61] = 10.0
+    eb = LK.spill_ensemble(zb, s7, [t7], gs, 1.0, 150.0, members=40, rng_seed=7)[:, 0]
+    check("a long narrow channel: the members sit above the error-free 10 m", np.median(ec) > 10.3, f"{np.median(ec):.2f}")
+    check("a broad flat crest: the members sit below it", np.median(eb) < 9.7, f"{np.median(eb):.2f}")
     finish("test_lake")
 
 

@@ -431,15 +431,18 @@ to the spill are taken just below it, since past it the two bodies act as one.
 Levels above the first spill are flagged. With *spill levels under DEM error* (default 20
 members in the tool), each member adds a correlated DEM error field (§ 7.2) and
 refills from the water body; the report gives each spill level's P10–P90. A sill
-is one low point, so its level carries the full DEM error, and error that is
-uncorrelated over the pass lowers it (the water finds the lowest of the noisy
-saddle cells): the median sits below the error-free level. Buildings, roads and places get the
+level carries the full DEM error, and the error also shifts it, in a direction set
+by the shape of the pass. Over a broad crest the water finds the lowest of many
+noisy paths, so the members fall below the error-free level; along a long, narrow
+channel the water must clear the highest of many noisy cells in a row, so they
+rise above it (`tests/test_lake.py` checks both on synthetic passes). Read the
+P10–P90 as the spread, not as a band centred on the error-free level. Buildings, roads and places get the
 lowest W under them (the level at which they first flood).
 
 `core/lake_series.py`. For each dated extent the **shoreline level** is the
 median of the midpoints between each water cell on the waterline and its dry
 neighbour (P10-P90 reported); cells against NoData or the area's edge are left
-out. The **area-matched level** inverts the DEM's level-area curve, computed
+out, NoData in an extent raster (cloud, no image) included: it is unknown, not dry. The **area-matched level** inverts the DEM's level-area curve, computed
 from the smallest extent. Dates whose shoreline lies within 0.5 m of the DEM's
 own flat water surface (the lake on the DEM's acquisition date: the most
 common 0.1 m height bin under the smallest extent, when it holds 20 % of it) are flagged, as are dates
