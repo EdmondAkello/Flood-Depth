@@ -93,7 +93,7 @@ table{font-size:8.3pt}th,td{padding:1mm 1.6mm}tr,figure,.note,.tip,.warn,.recipe
 <header class="cover">
 <div class="hero"></div>
 <div class="text">
-<div class="kicker">QGIS plugin · Version 0.5.0</div>
+<div class="kicker">QGIS plugin · Version 0.8.0</div>
 <h1>FloodDepth</h1>
 <div class="sub">User Guide and Technical Manual</div>
 <table>
@@ -105,9 +105,9 @@ table{font-size:8.3pt}th,td{padding:1mm 1.6mm}tr,figure,.note,.tip,.warn,.recipe
 <tr><td>QGIS</td><td>3.44 to 4.x (Qt 5 and Qt 6 builds)</td></tr>
 <tr><td>DOI</td><td>10.5281/zenodo.24721636 (Zenodo, all versions)</td></tr>
 <tr><td>Cite as</td><td>Akello, E. (2026). <i>FloodDepth: flood extent, depth and uncertainty from satellite imagery and a
-DEM in QGIS</i> (version 0.7.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721636</td></tr>
+DEM in QGIS</i> (version 0.8.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721636</td></tr>
 <tr><td>Licence</td><td>GNU General Public License v3 or later</td></tr>
-<tr><td>Edition</td><td>December 2026 (version 0.7.0)</td></tr>
+<tr><td>Edition</td><td>December 2026 (version 0.8.0)</td></tr>
 </table>
 </div>
 <p class="data">Cover: the Nyando floods on the Kano plains, 5 May 2024 - flood depth from FloodDepth (blue, darker is
@@ -564,9 +564,12 @@ neighbour is sampled at its centre.</li>
 <code>name</code>), the report lists the deepest named places.</li>
 <li><b>Depth classes</b>: 0.5, 1 and 2 m by default (0–0.5, 0.5–1, 1–2, over 2 m); type other limits as needed.</li>
 </ul>
-<p><b>Uncertainty.</b> With the ensemble rasters, every count is repeated with the low-case (P10) and high-case (P90)
-depths. These are cell-by-cell percentiles, so the two counts bracket the spread rather than being percentiles of the count
-itself. The <b>expected</b> count is the sum of the flood probabilities (for roads, the probability-weighted length).</p>
+<p><b>Uncertainty.</b> A run with an ensemble keeps its members (<code>ensemble_members.npz</code> next to
+<code>depth.tif</code>). Each feature is then tested in every member: <code>fd_p_exp</code> is the share of members in
+which it is flooded, the report gives the ensemble P10 / P50 / P90 of every count, and the <b>expected</b> count is the
+sum of <code>fd_p_exp</code>. A building can be required to have a minimum share of its footprint flooded
+(<code>fd_wetshr</code>). The counts with the P10 and P90 depth rasters are still given, in the last column, but they take
+every cell's extreme at once, which no member does, so they overstate the spread; quote the ensemble P10-P90.</p>
 <p><b>Outputs</b>: each input layer with its own fields plus <code>fd_depth</code> (deepest cell, m), <code>fd_mean</code>,
 <code>fd_p10</code>, <code>fd_p90</code>, <code>fd_prob</code>, <code>fd_class</code> and <code>fd_flooded</code>; roads
 get <code>fd_len_m</code>, <code>fd_fl_m</code> (flooded length) and its low, high and expected values (appendix B).
@@ -574,11 +577,12 @@ An HTML summary in the report style gives the counts by class, a chart and the d
 <figure class="half"><img src="figures/dialog_exposure.jpg" alt="Exposure dialog"><figcaption><b>Figure 9.</b>
 Exposure: buildings, roads and places by depth.</figcaption></figure>
 <p><b>Nyando.</b> The 505,757 Open Buildings footprints (confidence 0.7 or more) in the Nyando area take 18 s. With the
-version 0.7.0 run (67.4 km² flooded), 1,910 buildings stand on flooded cells, 1,860 of them under 0.5 m. The low and high
-cases give 62 and 5,657, and the expected count is 4,191. The range is wide because the water is shallow (interior median
+100-member run (67.4 km² flooded), 1,910 buildings stand on flooded cells, 1,860 of them under 0.5 m. Across the
+members the count is 1,389-1,829-3,012 (P10-P50-P90) and the expected count is 2,108; the depth rasters alone would give
+22 to 5,235. The range is wide because the water is shallow (interior median
 0.06 m): a DEM error of 1.5 m decides whether a cell under a homestead is wet. Quote the count with its range.</p>
 <figure><img src="figures/exposure_nyando.jpg" alt="Exposure summary, Nyando"><figcaption><b>Figure 10.</b> The
-exposure summary for Nyando: buildings by depth class, with the low- and high-case counts in orange.</figcaption></figure>
+exposure summary for Nyando: buildings by depth class, with the ensemble P10-P90 of each count in orange.</figcaption></figure>
 <p class="note">A building on a flooded cell is <i>exposed</i>: water reached its 30 m cell. Whether water entered it
 depends on floor levels and plinths that a 30 m DEM cannot see.</p>
 
@@ -801,7 +805,7 @@ canopy) are dropped, except on steep ground. The edge water level is lifted half
 (cap 1 m). The surface is interpolated by inverse distance from the edge (GDAL FillNodata, run per group of flood
 clusters) and lightly smoothed; depth = surface − DEM, clipped at 0 (Cohen et al. 2018).</p>
 <h3>Uncertainty and evidence</h3>
-<p>Each of 20 members redraws a spatially correlated DEM error (σ from the DEM, correlation 150 m), the threshold within
+<p>Each of 50 members (the default) redraws a spatially correlated DEM error (σ from the DEM, correlation 150 m), the threshold within
 its near-optimal band and the area-fraction cut-off (or shifts the edge for polygons), adds extra terrain error in
 erosion / deposition cells, and adds the method error estimated by a blocked cross-validation of the waterline. Members
 run in parallel threads with independent random streams, so the result does not depend on the thread count. The
@@ -895,7 +899,7 @@ lower level of detail.</td></tr>
 <tr><td class="k">PERM_RASTER, PERM_POLYS, PERM_VALUES</td><td>auto</td><td>Permanent water; raster values (auto, 80, &gt;=50 ...)</td></tr>
 <tr><td class="k">SEEDS, SEED_BUFFER</td><td>30 m</td><td>Keep flooding connected to these features</td></tr>
 <tr><td class="k">METHOD, HAND</td><td>DEM</td><td>Flood-edge elevation (FwDET) or height on a HAND raster</td></tr>
-<tr><td class="k">MEMBERS</td><td>20</td><td>Ensemble members (0 = off)</td></tr>
+<tr><td class="k">MEMBERS</td><td>50</td><td>Ensemble members (0 = off)</td></tr>
 <tr><td class="k">DEM_SIGMA, CORR</td><td>0 (from name), 150 m</td><td>DEM error and its correlation length</td></tr>
 <tr><td class="k">SCENE3D</td><td>on</td><td>Write scene3d.html</td></tr>
 <tr><td class="k">DRAPE</td><td>none</td><td>3D scene: a map layer draped as the terrain texture (the image when empty)</td></tr>

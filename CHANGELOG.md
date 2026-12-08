@@ -2,7 +2,7 @@
 
 All notable changes to FloodDepth are recorded here.
 
-## [Unreleased]
+## [0.8.0] — 2026-12-08
 
 Statistics for reporting the results: ensembles counted member by member, recorded runs, and new benchmarks.
 
@@ -17,6 +17,9 @@ Statistics for reporting the results: ensembles counted member by member, record
   - optional minimum share of a footprint that must be flooded (`fd_wetshr`).
 - **Run record**: `run.json` records the software versions (FloodDepth, Python, NumPy, GDAL, SciPy, QGIS), the
   machine (CPU, cores, RAM) and the analysis grid.
+- **Lake level from DEMs that mask water as NoData** (GEM-15): when the smallest extent lies on NoData, the fill
+  starts from the valid ground around it (up to 16 cells) and the report says so; dates whose shoreline lies inside
+  the masked water give no level. The reported water area is the mapped extent.
 - **Lake level from mapped extents**: a DEM-error ensemble of the shoreline levels (default 50 members). It gives
   P10-P90 for each level and for the change since the first date; one error field per member serves all dates.
 - **Lake and reservoir levels**: spill levels under DEM error (default 20 members), P10-P90 in the report.
