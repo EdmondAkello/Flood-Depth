@@ -183,7 +183,7 @@ in Docker. GitHub Actions runs the same on every push and pull request.
 ## Citation
 
 Akello, E. (2026). *FloodDepth: flood extent, depth and uncertainty from satellite imagery and a
-DEM in QGIS* (version 0.7.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721636
+DEM in QGIS* (version 0.8.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721636
 
 To cite every version at once use the concept DOI https://doi.org/10.5281/zenodo.24721636 (it always resolves to
 the latest release). `CITATION.cff` gives the same in BibTeX / APA through GitHub's *Cite this repository*.
