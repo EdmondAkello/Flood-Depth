@@ -174,19 +174,23 @@ Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks
       help/                  the user guide shipped with the plugin
       tests/                 pure suites + qgis_smoke.py      tools/dev/   test runners, zip builder
 
-`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 18 pure suites (354 checks, with and without
-SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (74 checks: every tool through
+`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 18 pure suites (374 checks, or 360
+without SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (75 checks: every tool through
 Processing, the 3D scene with a basemap and places, the menu, toolbar and guide) on QGIS 3.44 and 4.2
 in Docker. GitHub Actions runs the same on every push and pull request.
 `bash tools/dev/make_zip.sh` builds the plugin zip.
 
+Bug reports, questions and changes are welcome: see [CONTRIBUTING](.github/CONTRIBUTING.md) and
+[SUPPORT](.github/SUPPORT.md).
+
 ## Citation
 
 Akello, E. (2026). *FloodDepth: flood extent, depth and uncertainty from satellite imagery and a
-DEM in QGIS* (version 0.8.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24721636
+DEM in QGIS* (version 0.8.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.24968038
 
 To cite every version at once use the concept DOI https://doi.org/10.5281/zenodo.24721636 (it always resolves to
 the latest release). `CITATION.cff` gives the same in BibTeX / APA through GitHub's *Cite this repository*.
 
-Licensed under the GNU General Public License version 3 or later. Author: Edmond Akello
+Copyright (C) 2026 Edmond Akello. Licensed under the GNU General Public License version 3 or, at your
+option, any later version (GPL-3.0-or-later); see [LICENSE](LICENSE). Author: Edmond Akello
 ([ORCID 0009-0009-5901-4574](https://orcid.org/0009-0009-5901-4574)).

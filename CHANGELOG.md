@@ -2,6 +2,14 @@
 
 All notable changes to FloodDepth are recorded here.
 
+## [Unreleased]
+
+### Documentation
+- `LICENSE` holds the full text of the GNU General Public License version 3, so that GitHub and other services
+  recognise it. The licence is unchanged: version 3 or any later version.
+- Contributing guide, code of conduct, support notes, and issue and pull request templates.
+- The DOI of 0.8.0 is in `CITATION.cff` and the README; the README's test counts are brought up to date.
+
 ## [0.8.0] — 2026-12-08
 
 Statistics for reporting the results: ensembles counted member by member, recorded runs, and new benchmarks.
