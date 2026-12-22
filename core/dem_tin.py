@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # FloodDepth - Licensed under the GNU General Public License v3 or later.
-# Ported unchanged from LandXML Road & Terrain GIS Tools (landxml/dem_tin.py, same author, GPL-3.0-or-later).
+# Ported unchanged from LandXML Road & Terrain GIS Tools (landxml/dem_tin.py, same author, GPL-2.0-or-later).
 """DEM to TIN: an adaptive, crack-free triangulation of a raster grid (pure numpy, no QGIS).
 
 A restricted quadtree over the grid's nodes (cell centres), built a level at a time with array operations:
