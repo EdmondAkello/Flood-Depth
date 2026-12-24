@@ -451,6 +451,24 @@ def main(in_qgis=False):
                                                   "REPORT": os.path.join(tmp, "marks.html")})
     check("observed marks: bias -0.1 m recovered", abs(rm["BIAS"] + 0.1) < 0.01, f"{rm['BIAS']:+.3f} m")
 
+    print("\n10b. The example dataset, following examples/README.md")
+    ex = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples")
+    ex_out = os.path.join(tmp, "example")
+    processing.run("flooddepth:quickflooddepth", {
+        "IMAGES": sorted(os.path.join(ex, "post", n) for n in os.listdir(os.path.join(ex, "post")) if n.endswith(".tiff")),
+        "PRE_IMAGES": sorted(os.path.join(ex, "pre", n) for n in os.listdir(os.path.join(ex, "pre")) if n.endswith(".tiff")),
+        "DEM": os.path.join(ex, "dem.tif"), "OUT_DIR": ex_out})
+    dx, gx, _ = _read(os.path.join(ex_out, "depth.tif"))
+    km2 = np.isfinite(dx).sum() * abs(gx[1] * gx[5]) / 1e6
+    check("example: flooded area 3.30 km2, mean depth 1.16 m, 3D scene written",
+          abs(km2 - 3.30) < 0.05 and abs(np.nanmean(dx) - 1.16) < 0.03
+          and os.path.exists(os.path.join(ex_out, "scene3d.html")), f"{km2:.3f} km2, {np.nanmean(dx):.3f} m")
+    rx = processing.run("flooddepth:checkmarks", {"RUN": ex_out, "MARKS": os.path.join(ex, "marks.geojson"),
+                                                  "LEVEL_FIELD": "level_m", "DEPTH_FIELD": "depth_m",
+                                                  "REPORT": os.path.join(tmp, "example_marks.html")})
+    check("example: marks bias about -0.03 m, all inside the band", abs(rx["BIAS"] + 0.03) < 0.02 and rx["IN_BAND"] == 1.0,
+          f"{rx['BIAS']:+.3f} m, {rx['IN_BAND']}")
+
     print("\n11. Plugin shell: Raster menu, toolbar button, unload")
     _shell_checks(prov)
 

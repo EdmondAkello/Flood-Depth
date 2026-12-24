@@ -89,6 +89,9 @@ without it.
 4. The depth, extent and evidence layers load into the map. Open `report.html` and read
    *Check these* first.
 
+No scene at hand? [`examples/`](examples/) has a small invented flood with a known answer, the steps
+to run it and the results to expect (in the repository, not in the installed plugin).
+
 ## Tools
 
 | Tool | Use |
@@ -172,10 +175,11 @@ Method, tables and scripts: [DOCUMENTATION.md](DOCUMENTATION.md) and `benchmarks
       processing_provider/   the only place QGIS and core meet
       plugin.py              Raster menu, toolbar buttons, user guide
       help/                  the user guide shipped with the plugin
+      examples/              a small synthetic flood to try the tools on
       tests/                 pure suites + qgis_smoke.py      tools/dev/   test runners, zip builder
 
-`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 18 pure suites (374 checks, or 360
-without SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (75 checks: every tool through
+`bash tools/dev/run_tests.sh` runs flake8, Bandit, the 19 pure suites (384 checks, or 370
+without SciPy; also on NumPy 2 in the QGIS images) and the QGIS smoke test (77 checks: every tool through
 Processing, the 3D scene with a basemap and places, the menu, toolbar and guide) on QGIS 3.44 and 4.2
 in Docker. GitHub Actions runs the same on every push and pull request.
 `bash tools/dev/make_zip.sh` builds the plugin zip.
