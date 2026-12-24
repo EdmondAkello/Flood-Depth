@@ -34,7 +34,7 @@ You need Python with NumPy and GDAL (the Python that ships with QGIS works). The
 ```bash
 git clone https://github.com/<you>/Flood-Depth.git
 cd Flood-Depth
-bash tools/dev/ci_pure.sh                            # the 18 pure suites
+bash tools/dev/ci_pure.sh                            # the 19 pure suites
 FLOODDEPTH_NO_SCIPY=1 bash tools/dev/ci_pure.sh      # the same without SciPy
 bash tools/dev/run_tests.sh                          # adds flake8, Bandit and the QGIS smoke test (Docker or a QGIS Python)
 ```

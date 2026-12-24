@@ -1,0 +1,186 @@
+{
+ "type": "FeatureCollection",
+ "name": "marks",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.1004889,
+     -0.7290777
+    ]
+   },
+   "properties": {
+    "name": "M01",
+    "level_m": 1151.92,
+    "depth_m": 2.04
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0987816,
+     -0.7290781
+    ]
+   },
+   "properties": {
+    "name": "M02",
+    "level_m": 1151.92,
+    "depth_m": 0.9
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.1022539,
+     -0.7350474
+    ]
+   },
+   "properties": {
+    "name": "M03",
+    "level_m": 1151.39,
+    "depth_m": 2.04
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.1039612,
+     -0.7350469
+    ]
+   },
+   "properties": {
+    "name": "M04",
+    "level_m": 1151.39,
+    "depth_m": 0.9
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0993353,
+     -0.7410182
+    ]
+   },
+   "properties": {
+    "name": "M05",
+    "level_m": 1150.86,
+    "depth_m": 2.04
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.097628,
+     -0.7410186
+    ]
+   },
+   "properties": {
+    "name": "M06",
+    "level_m": 1150.86,
+    "depth_m": 0.9
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0975659,
+     -0.7469888
+    ]
+   },
+   "properties": {
+    "name": "M07",
+    "level_m": 1150.34,
+    "depth_m": 2.04
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0992732,
+     -0.7469883
+    ]
+   },
+   "properties": {
+    "name": "M08",
+    "level_m": 1150.34,
+    "depth_m": 0.9
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0949832,
+     -0.7529595
+    ]
+   },
+   "properties": {
+    "name": "M09",
+    "level_m": 1149.81,
+    "depth_m": 2.04
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0932759,
+     -0.75296
+    ]
+   },
+   "properties": {
+    "name": "M10",
+    "level_m": 1149.81,
+    "depth_m": 0.9
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0971428,
+     -0.7589291
+    ]
+   },
+   "properties": {
+    "name": "M11",
+    "level_m": 1149.28,
+    "depth_m": 2.04
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     34.0988501,
+     -0.7589287
+    ]
+   },
+   "properties": {
+    "name": "M12",
+    "level_m": 1149.28,
+    "depth_m": 0.9
+   }
+  }
+ ]
+}

@@ -4,6 +4,11 @@ All notable changes to FloodDepth are recorded here.
 
 ## [Unreleased]
 
+### Added
+- **Example dataset** (`examples/`, 1 MB, in the repository and not in the plugin zip): an invented flood with a known
+  answer - DEM, Sentinel-2 bands during and before the flood, and 12 marks - with steps to follow and the results to
+  expect. `examples/make_example.py` makes it; `tests/test_example.py` runs it.
+
 ### Documentation
 - `LICENSE` holds the full text of the GNU General Public License version 3, so that GitHub and other services
   recognise it. The licence is unchanged: version 3 or any later version.

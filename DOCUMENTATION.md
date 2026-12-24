@@ -865,7 +865,8 @@ own bias on channel-type floods.
   through Processing on a synthetic site with a known answer, and the plugin
   shell), `tools/dev/run_tests.sh` (flake8, Bandit, both, on QGIS 3.44 and 4.2
   in Docker). Benchmarks
-  (`benchmarks/`) are in the repository but not in the plugin zip.
+  (`benchmarks/`) and the example dataset (`examples/`, checked by
+  `tests/test_example.py`) are in the repository but not in the plugin zip.
 
 ## 12. References
 
